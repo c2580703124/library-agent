@@ -1,0 +1,4 @@
+# 离线大数据与预处理依赖（仅 Role A 按需安装，需配合 Java 11/17 与 JAVA_HOME）
+pyspark>=3.5.0
+pandas>=2.0.0
+jieba>=0.42.1
