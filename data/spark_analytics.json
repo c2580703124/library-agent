@@ -1,0 +1,241 @@
+{
+  "generated_at": "2026-12-28T10:00:40",
+  "engine": "PySpark 3.5.8 (local[4])",
+  "raw_row_count": 2211,
+  "deduped_book_count": 2025,
+  "selected_book_count": 2025,
+  "global_avg_rating": 8.01,
+  "bayesian_min_votes_m": 20,
+  "category_distribution": [
+    {
+      "category": "文学小说",
+      "count": 1071,
+      "avg_rating": 7.78,
+      "avg_weighted_score": 7.9
+    },
+    {
+      "category": "计算机",
+      "count": 339,
+      "avg_rating": 8.39,
+      "avg_weighted_score": 8.1
+    },
+    {
+      "category": "经济理财",
+      "count": 271,
+      "avg_rating": 7.66,
+      "avg_weighted_score": 7.96
+    },
+    {
+      "category": "艺术设计",
+      "count": 100,
+      "avg_rating": 8.29,
+      "avg_weighted_score": 8.15
+    },
+    {
+      "category": "生活科普",
+      "count": 61,
+      "avg_rating": 7.94,
+      "avg_weighted_score": 8.05
+    },
+    {
+      "category": "心理成长",
+      "count": 45,
+      "avg_rating": 7.1,
+      "avg_weighted_score": 7.69
+    },
+    {
+      "category": "历史传记",
+      "count": 44,
+      "avg_rating": 7.94,
+      "avg_weighted_score": 8.07
+    },
+    {
+      "category": "科幻奇幻",
+      "count": 38,
+      "avg_rating": 7.44,
+      "avg_weighted_score": 7.75
+    },
+    {
+      "category": "商业管理",
+      "count": 26,
+      "avg_rating": 8.09,
+      "avg_weighted_score": 8.02
+    },
+    {
+      "category": "社会科学",
+      "count": 14,
+      "avg_rating": 8.05,
+      "avg_weighted_score": 8.07
+    },
+    {
+      "category": "哲学宗教",
+      "count": 13,
+      "avg_rating": 8.31,
+      "avg_weighted_score": 8.1
+    },
+    {
+      "category": "自然科学",
+      "count": 3,
+      "avg_rating": 9.23,
+      "avg_weighted_score": 8.48
+    }
+  ],
+  "rating_distribution": [
+    {
+      "bucket": "9.0-10.0",
+      "count": 291
+    },
+    {
+      "bucket": "8.5-8.9",
+      "count": 291
+    },
+    {
+      "bucket": "8.0-8.4",
+      "count": 439
+    },
+    {
+      "bucket": "7.0-7.9",
+      "count": 608
+    },
+    {
+      "bucket": "<7.0",
+      "count": 296
+    }
+  ],
+  "top_authors": [
+    {
+      "author": "东野圭吾",
+      "book_count": 59,
+      "avg_rating": 7.24
+    },
+    {
+      "author": "几米",
+      "book_count": 58,
+      "avg_rating": 8.44
+    },
+    {
+      "author": "高木直子",
+      "book_count": 39,
+      "avg_rating": 8.32
+    },
+    {
+      "author": "阿加莎·克里斯蒂",
+      "book_count": 27,
+      "avg_rating": 8.0
+    },
+    {
+      "author": "郭敬明",
+      "book_count": 24,
+      "avg_rating": 6.45
+    },
+    {
+      "author": "金庸",
+      "book_count": 22,
+      "avg_rating": 8.17
+    },
+    {
+      "author": "饶雪漫",
+      "book_count": 17,
+      "avg_rating": 6.59
+    },
+    {
+      "author": "京极夏彦",
+      "book_count": 16,
+      "avg_rating": 8.09
+    },
+    {
+      "author": "王小波",
+      "book_count": 16,
+      "avg_rating": 8.67
+    },
+    {
+      "author": "张悦然",
+      "book_count": 15,
+      "avg_rating": 7.11
+    },
+    {
+      "author": "韩寒",
+      "book_count": 14,
+      "avg_rating": 7.43
+    },
+    {
+      "author": "夏茗悠",
+      "book_count": 12,
+      "avg_rating": 7.46
+    },
+    {
+      "author": "岛田庄司",
+      "book_count": 12,
+      "avg_rating": 7.44
+    },
+    {
+      "author": "张爱玲",
+      "book_count": 11,
+      "avg_rating": 8.38
+    },
+    {
+      "author": "绫辻行人",
+      "book_count": 11,
+      "avg_rating": 7.38
+    },
+    {
+      "author": "明晓溪",
+      "book_count": 10,
+      "avg_rating": 6.45
+    },
+    {
+      "author": "吉姆·罗杰斯",
+      "book_count": 9,
+      "avg_rating": 7.99
+    },
+    {
+      "author": "鲁迅",
+      "book_count": 9,
+      "avg_rating": 9.03
+    },
+    {
+      "author": "严歌苓",
+      "book_count": 8,
+      "avg_rating": 8.24
+    },
+    {
+      "author": "伊坂幸太郎",
+      "book_count": 8,
+      "avg_rating": 8.25
+    }
+  ],
+  "publish_year_trend": [
+    {
+      "decade": "1950s",
+      "count": 4
+    },
+    {
+      "decade": "1960s",
+      "count": 3
+    },
+    {
+      "decade": "1970s",
+      "count": 4
+    },
+    {
+      "decade": "1980s",
+      "count": 14
+    },
+    {
+      "decade": "1990s",
+      "count": 126
+    },
+    {
+      "decade": "2000s",
+      "count": 1033
+    },
+    {
+      "decade": "2010s",
+      "count": 835
+    },
+    {
+      "decade": "2020s",
+      "count": 2
+    }
+  ]
+}
