@@ -13,6 +13,7 @@ MODEL = "BAAI/bge-large-zh-v1.5"
 BASE = "https://api.siliconflow.cn/v1"
 VECTORS = "data/book_vectors.npy"
 ID_MAP = "data/book_id_map.json"
+MAX_INPUT_CHARS = 440
 
 
 def api_key():
@@ -30,7 +31,7 @@ def endpoint():
 
 def book_text(b):
     return (f"书名：{b['title']} | 作者：{b['author']} | 分类：{b['category']} | "
-            f"标签：{'、'.join(b['tags'])} | 简介：{b['summary']}")[:440]
+            f"简介：{b['summary']}")[:MAX_INPUT_CHARS]
 
 
 def fingerprint(books, ids):
@@ -69,7 +70,7 @@ def embed(client, texts, timeout=8.0):
 
 def query_vector(text):
     with httpx.Client() as client:
-        return embed(client,[text[:440]])[0]
+        return embed(client,[text[:MAX_INPUT_CHARS]])[0]
 
 
 def load_vectors(books, vectors_path, id_path):

@@ -1,36 +1,24 @@
-"""Run from project root with python -m data_pipeline.demo_recommender."""
+﻿"""Smoke-test the v2 SQLite recommendation interface."""
 import argparse
-import getpass
-import os
-from data_pipeline.recommender import BookSearchEngine
+
+from .recommender import BookSearchEngine
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--mysql", action="store_true", help="从 MySQL 加载，缺少密码时安全输入")
-    if parser.parse_args().mysql:
-        os.environ["DB_PATH"] = "mysql"
-        os.environ.setdefault("MYSQL_USER","root")
-        if not os.getenv("MYSQL_PASSWORD"):
-            os.environ["MYSQL_PASSWORD"] = getpass.getpass("Local MySQL password: ")
-    engine = BookSearchEngine()
-    print("馆藏",engine.book_count,"可用向量",engine.vector_count)
-    # B: pass this same engine to run_agent(search_engine=engine, ...).
-    result = engine.search_books("像三体一样宏大的科幻",top_k=5)
-    print("搜索",engine.mode_used,[b["title"] for b in result])
-    # C: supply current account shelf/history; IDs are books.id.
-    hits = engine.search_books("三体",mode="keyword")
-    shelf = [x["id"] for x in hits if x["title"]=="三体"]
-    rec = engine.recommend_for_user(1,shelf,["科幻"],limit=5)
-    print("推荐",rec["strategy"],rec["profile_summary"])
-    for b in rec["books"]:
-        print(b["id"], b["title"], b["reason"])
-    skip = {b["id"] for b in rec["books"]}
-    more = engine.recommend_for_user(1,shelf,["科幻"],limit=5,exclude_ids=skip)
-    print("换一批",[b["title"] for b in more["books"]])
-    for kind in ("weighted","rating","popular"):
-        print(kind,[b["title"] for b in engine.get_rankings(kind,limit=5)])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", default="data/library.db")
+    args = parser.parse_args()
+    engine = BookSearchEngine(db_path=args.db)
+    results = engine.search_books("Python", top_k=5)
+    print("books", engine.book_count, "vectors", engine.vector_count, "ALS", engine.als_available)
+    print("search", engine.mode_used, [book["title"] for book in results])
+    recommendations = engine.recommend_for_user(1, 865, [1], ["Python"], limit=5)
+    print("recommend", recommendations["strategy"], recommendations["profile_summary"])
+    for book in recommendations["books"]:
+        print(book["id"], book["title"], book["reason"])
+    for rank_type in ("weighted", "rating", "popular"):
+        print(rank_type, [book["title"] for book in engine.get_rankings(rank_type, limit=5)])
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     main()

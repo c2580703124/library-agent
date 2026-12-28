@@ -1,91 +1,69 @@
-"""Read a small, immutable catalogue at service startup. No online Spark dependency."""
-import csv
-import json
+﻿"""Read the v2 SQLite catalog using the same work IDs as the online backend."""
 import os
-import sqlite3
-from collections import defaultdict
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import sqlite3
 
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env", interpolate=False)
 DEFAULT_DB = "data/library.db"
-FIELDS = "id title author publisher publish_year rating rating_count weighted_score category tags summary cover_url".split()
+load_dotenv(ROOT / ".env", interpolate=False)
+FIELDS = (
+    "id", "title", "author", "publisher", "publish_year", "isbn", "rating",
+    "rating_count", "weighted_score", "category", "summary", "source_url", "cover_path",
+)
 
 
 def path_of(value):
     return ROOT / value
 
 
-def location(db_path=DEFAULT_DB):
-    if str(db_path) == DEFAULT_DB:
-        source = os.getenv("DB_PATH", DEFAULT_DB)
-        if source == DEFAULT_DB and os.getenv("MYSQL_USER") and os.getenv("MYSQL_PASSWORD"):
-            return "mysql"
-        return source
-    return str(db_path)
-
-
-def _read_db(db):
-    with closing(db) as conn, closing(conn.cursor()) as cur:
-        cur.execute("SELECT " + ",".join(FIELDS) + " FROM books ORDER BY id")
-        rows = [dict(zip(FIELDS, r)) for r in cur.fetchall()]
-        if isinstance(conn, sqlite3.Connection):
-            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='book_similarities'")
-        else:
-            cur.execute("SELECT table_name FROM information_schema.tables "
-                        "WHERE table_schema=DATABASE() AND table_name='book_similarities'")
-        pairs = []
-        if cur.fetchone():
-            cur.execute("SELECT book_id,similar_book_id,similarity FROM book_similarities")
-            pairs = cur.fetchall()
-    return rows, pairs
+def database_path(db_path=DEFAULT_DB):
+    source = os.getenv("DB_PATH", DEFAULT_DB) if str(db_path) == DEFAULT_DB else db_path
+    return path_of(source)
 
 
 def load_catalog(db_path=DEFAULT_DB):
-    source = location(db_path)
-    path = path_of(source)
-    if source == "mysql":
-        import pymysql
-        if not os.getenv("MYSQL_PASSWORD") or not os.getenv("MYSQL_USER"):
-            raise ValueError("Set MYSQL_USER and MYSQL_PASSWORD in the local .env for DB_PATH=mysql")
-        rows, pairs = _read_db(pymysql.connect(
-            host=os.getenv("MYSQL_HOST","127.0.0.1"), port=int(os.getenv("MYSQL_PORT","3306")),
-            user=os.environ["MYSQL_USER"], password=os.environ["MYSQL_PASSWORD"],
-            database=os.getenv("MYSQL_DATABASE","library_agent"), charset="utf8mb4",
-            connect_timeout=5, read_timeout=10))
-    elif source == "snapshot" or (source == DEFAULT_DB and not path.exists()):
-        folder = ROOT / "data/intermediate"
-        with (folder / "books_2025.jsonl").open(encoding="utf8") as f:
-            rows = [{k: row[k] for k in FIELDS} for row in map(json.loads, f)]
-        pairs = []
-        if (folder / "book_similarities.csv").is_file():
-            with (folder / "book_similarities.csv").open(encoding="utf-8-sig",newline="") as f:
-                pairs = [(int(x["book_id"]),int(x["similar_book_id"]),float(x["similarity"]))
-                         for x in csv.DictReader(f)]
-    else:
-        rows, pairs = _read_db(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True))
-    books = {}
-    for row in rows:
-        bid = row["id"]
-        if type(bid) is not int or bid in books:
-            raise ValueError("Invalid or duplicate books.id")
-        tags = row["tags"] or []
-        if isinstance(tags,(str,bytes)):
-            tags = json.loads(tags)
-        if not isinstance(tags,list) or not all(isinstance(t,str) for t in tags):
-            raise ValueError(f"Invalid tags for book {bid}")
-        row["tags"] = list(dict.fromkeys(t.strip() for t in tags if t.strip()))
-        row["publisher"] = row["publisher"] or ""
-        for key in ("rating","weighted_score"):
-            row[key] = float(row[key])
-        books[bid] = row
+    """Return public book fields and whether the offline ALS table has data."""
+    uri = database_path(db_path).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        books = {}
+        for row in db.execute(f"SELECT {','.join(FIELDS)} FROM books ORDER BY id"):
+            book = dict(row)
+            cover = PurePosixPath(book.pop("cover_path") or "").name
+            book["cover_url"] = f"/covers/{cover}" if cover else None
+            books[book["id"]] = book
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='als_recommendations'").fetchone()
+        als_available = bool(exists and db.execute("SELECT 1 FROM als_recommendations LIMIT 1").fetchone())
     if not books:
-        raise ValueError("Empty books table")
-    neighbors = defaultdict(dict)
-    for bid,other,value in pairs:
-        if bid in books and other in books and bid!=other and 0<=float(value)<=1:
-            neighbors[bid][other] = float(value)
-    return books, dict(neighbors)
+        raise ValueError("SQLite catalog is empty")
+    return books, als_available
+
+
+def load_als(path, dataset_user_id):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        return dict(db.execute(
+            "SELECT book_id,predicted_star FROM als_recommendations WHERE dataset_user_id=?",
+            (dataset_user_id,),
+        ))
+
+
+def search_candidate_ids(path, category, author, min_rating):
+    """Apply v2 hard filters in SQLite before either ranking path."""
+    clauses, values = [], []
+    if category:
+        clauses.append("category = ?")
+        values.append(category)
+    if author:
+        clauses.append("author LIKE ? ESCAPE '!'")
+        # Treat author names as user text, including literal wildcard characters.
+        pattern = author.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        values.append(f"%{pattern}%")
+    if min_rating is not None:
+        clauses.append("rating >= ?")
+        values.append(min_rating)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        return [book_id for book_id, in db.execute(f"SELECT id FROM books{where}", values)]
