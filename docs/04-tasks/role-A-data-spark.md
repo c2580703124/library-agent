@@ -1,4 +1,4 @@
-# Role A 任务书：数据与 PySpark 算法工程师
+# Role A 任务书（v2.0）：数据与 PySpark MLlib ALS 算法工程师
 
 - **负责分支**：`feat/data-spark`
 - **允许修改目录**：`data_pipeline/`、`data/`（仅生成物）
@@ -9,94 +9,80 @@
 
 ## 一、你的核心使命
 
-你是本项目**唯一需要安装和运行 PySpark / Java 环境**的成员。你的工作为全组提供两类核心资产：
-1. **离线数据资产**：基于 25.7 万行 `book_excel.csv`，用 **PySpark** 清洗去重 + 贝叶斯加权选 5,000 本 → 用 **`deepseek-flash`** 重新打标补简介 → 用硅基流动 **`BAAI/bge-large-zh-v1.5`** 建向量库 → 用 **PySpark** 做统计分析与 **MLlib TF-IDF 相似书预计算**。
-2. **在线推荐与检索引擎（`data_pipeline/recommender.py`）**：纯 Python + SQLite + NumPy 实现，**绝对禁止 `import pyspark`**，供 B 和 C 直接调用。
+改用已处理的 `recommend` 数据集后，你**不再需要**耗时清洗脏数据或调 LLM 批量打标补简介，而是把全部精力投入到真正硬核、答辩含金量最高的 **PySpark 大数据与推荐算法工程**：
+
+1. **PySpark MLlib ALS 协同过滤与统计分析**：在 122,540 条真实评分（`train` 115,868 / `test` 6,672）上训练 ALS 模型、评估 RMSE/MAE、生成 Top-6 隐向量相似书与演示用户 Top-30 离线推荐、计算贝叶斯加权星级并导出 `data/spark_analytics.json`。
+2. **硅基流动语义向量建库**：仅需为 **2,025 本纯图书**生成 `BAAI/bge-large-zh-v1.5` 向量矩阵（~8.3 MB，不到 40 万 Tokens，1 分钟内完成）。
+3. **汇总入库与在线三路融合推荐引擎（`recommender.py`）**：**严禁 `import pyspark`**，供 B、C 零 Java 依赖调用。
+
+> **环境准备**：从群文件/网盘获取 `recommend` 数据集放到 `data/recommend/`（确保内含 `works.csv`、`ratings.csv`、`users.csv`、`reviews.csv` 和 `covers/`）；按 `pip install -r requirements-spark.txt` 安装 PySpark 依赖，确保本机 Java 11/17 与 `JAVA_HOME` 可用。
 
 ---
 
-## 二、分步实施计划（严格按顺序推进）
+## 二、分步实施计划（全流程很快，Day 1 就能交付完整正式库！）
 
-### Step 1（Day 1 最优先，防阻塞）：`data_pipeline/make_sample_data.py`
-**目标**：用 1~2 小时快速产出 **100 本联调样例包**，让 B、C、D 立刻开工，不要等 5,000 本全量跑完！
-- 读取 `data/raw/book_excel.csv`（或内置小样本清洗），挑选覆盖 12 个主类目、共 100 本代表性书目；
-- 可批量调 4~5 次 `deepseek-flash` 打标 + 补简介，再调 2 批硅基流动 Embedding 生成 `(100, 1024)` 向量；
-- 写出完全符合 [01-data-schema.md](../01-data-schema.md) 的 4 个文件：
-  - `data/library.db`（包含全部 6 张表 + 100 本书 + 简单相似书 + 3 个演示用户与初始书架/搜索历史）
-  - `data/book_vectors.npy`（`(100, 1024)`，`float32`，L2 归一化）
-  - `data/book_id_map.json`（长度 100）
-  - `data/spark_analytics.json`
-- 完成后立刻提交给组长 C 同步给全组。
-
-### Step 2：PySpark 分布式 ETL 与贝叶斯选书 `data_pipeline/spark_etl.py`
+### Step 1：`data_pipeline/spark_als_pipeline.py`（PySpark 核心引擎）
 **Windows PySpark 避坑铁律**：
-- 使用 `SparkSession.builder.appName("LibraryETL").master("local[*]").getOrCreate()`；
-- 在脚本开头设置 `PYSPARK_PYTHON` 和 `PYSPARK_DRIVER_PYTHON` 为 `sys.executable`；
-- **不要**在 Windows 上调用 `df.write.parquet()` 或 `df.write.csv()`（容易因缺少 `winutils.exe` / `hadoop.dll` 报错 `UnsatisfiedLinkError`）；
-- 所有 25.7 万行的清洗、正则提取、窗口去重、聚合计算都在 Spark DataFrame/Spark SQL 内完成，最终筛选出 5,000 行后用 **`.toPandas()`** 落盘到本地 `data/intermediate/selected_5000.csv` 或 JSONL。
+- 脚本开头设置 `PYSPARK_PYTHON` 与 `PYSPARK_DRIVER_PYTHON` 为 `sys.executable`；
+- `SparkSession.builder.appName("LibraryALS").master("local[*]").getOrCreate()`；
+- 读取 CSV 严格使用：`spark.read.options(header=True, escape='"', mode="FAILFAST").csv(path)`（确保引号转义与 UTF-8 正常）；
+- **不要**在 Windows 上调用 `df.write.parquet()` / `df.write.csv()`（易因缺 `winutils.exe` 报错），所有聚合、ALS 训练、评估、相似度计算完成后，收敛结果通过 **`.toPandas()`** 落盘到 `data/intermediate/` 和 `data/spark_analytics.json`。
 
-**核心清洗与算法逻辑**：
-1. 读取 `data/raw/book_excel.csv`（`header=True, inferSchema=False, multiLine=True, escape='"'`）。
-2. 字段清洗：
-   - 去除 `book_name`、`author`、`public` 首尾空白；过滤书名为空或明显非图书噪音；
-   - `rank` 转 float（限定 `0 < rank <= 10`），`people_num` 转 int（`>= 0`）；
-   - 正则从 `public_time` 中提取 4 位年份 `publish_year`（限定 `1900 <= year <= 2026`，否则置 `NULL`）。
-3. **跨类目去重（解决脏数据）**：
-   - 使用 `Window.partitionBy(lower(trim(col("book_name")))).orderBy(col("people_num").desc(), col("rank").desc())` + `row_number() == 1`，保留每本书评价人数最多的代表版本（若同名不同作者可按 `(norm_title, norm_author)` 分区，或按规范化书名做合理去重，避免重复刷榜）。
-4. **PySpark 贝叶斯加权评分计算**（解决 19 人评 9.9 分排第一的失真问题）：
-   - 用 Spark 聚合求出全量去重书库的全局均分 $C$ 和阈值 $m$（如取 `people_num` 高分位或固定 `m = 200`）：
+**核心计算任务**：
+1. **过滤纯图书**：从 `works.csv` 过滤 `item_type == 'book'`，得到 **2,025 本纯图书**集合（剔除 9 期刊 / 1 VCD / 1 CD）；同步对 `ratings.csv` 和 `reviews.csv` 做 inner join 仅保留这些纯图书的交互记录。
+2. **贝叶斯加权星级（5 星制）**：
+   - 使用 Spark 聚合求出全局训练均星 $C$，取阈值 $m = 20$（或合理分位值）：
      $$\text{weighted\_score} = \frac{v}{v + m} \cdot R + \frac{m}{v + m} \cdot C$$
-   - 其中 $v = \text{rating\_count}$，$R = \text{rating}$。
-5. 按 `weighted_score DESC` 选取 **Top 5,000 本精品书**（可兼顾适当多样化，如过滤过于偏门的外语教材重复版），同时导出全局统计指标（`raw_row_count`, `deduped_book_count`, `global_avg_rating`, `bayesian_min_votes_m`）供 Step 5 复用。
+   - 其中 $v = \text{train\_count}$，$R = \text{avg\_star}$。
+3. **PySpark MLlib ALS 协同过滤训练与评估**：
+   - 训练集：`split == 'train'`（`user_id` int、`work_id` int、`star` float）；
+   - 模型参数参考：`ALS(rank=16, maxIter=10, regParam=0.1, userCol="user_id", itemCol="work_id", ratingCol="star", coldStartStrategy="drop", nonnegative=True)`（也可简短网格调优 2~3 组取 RMSE 最优）；
+   - 在 `split == 'test'` 上使用 `RegressionEvaluator` 计算真实的 **RMSE** 和 **MAE**，记录评估行数 `evaluated_test_rows`。
+4. **ALS 物品隐向量 Top-6 相似书**：
+   - 从 `model.itemFactors` 提取每本书的隐向量（`.toPandas()` 转成 `(N, rank)` NumPy float32 矩阵并做 L2 归一化），矩阵点积为每本纯图书求出除自身外的 **Top-6 相似书**，输出 `data/intermediate/book_similarities.csv`。
+5. **ALS 离线用户推荐（`als_recommendations`）**：
+   - 至少为 3 个演示用户对应的真实 `dataset_user_id`（`865`, `1436`, `1262`）——以及推荐为前 200 位活跃用户或全量 5,000 用户（用 `recommendForUserSubset` 或 `recommendForAllUsers(30)`）——预测 Top-30 纯图书并过滤训练集已看书籍，输出 `data/intermediate/als_recommendations.csv`（列：`dataset_user_id, book_id, predicted_star, rank_pos`）。
+6. **统计聚合导出 `data/spark_analytics.json`**：
+   - 用 Spark DataFrame 聚合 `category_distribution`（26 类目）、`rating_distribution`（5 档 5 星制区间：`4.5-5.0` / `4.0-4.4` / `3.5-3.9` / `3.0-3.4` / `<3.0`）、`top_authors`（Top 20）、`publish_year_trend`（按年代）以及 `als_metrics`；
+   - 严格匹配 [01-data-schema.md](../01-data-schema.md#六pyspark-离线统计与-als-评估契约dataspark_analyticsjson) 写入 `data/spark_analytics.json`。
 
-### Step 3：`deepseek-flash` 批量打标与补简介 `data_pipeline/llm_enrich.py`
-**目标**：修正原始脏 `type`，为 5,000 本书重新生成高质量结构化标签和中文简介。
-- **输入**：`selected_5000.csv`；
-- **输出**：`data/intermediate/enriched_5000.jsonl`（**必须支持断点续传**：启动时读取已有 `raw_id`，跳过已完成条目，每批完成后立即 append 写入）；
-- **批处理参数**：
-  - 每批打包 **20~25 本书**（只需约 200~250 次 API 请求），并发度控制在 `3~5`（`ThreadPoolExecutor`）；
-  - 调用 `deepseek-flash`（读取 `.env` 中的 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`），要求返回严格 JSON 数组（建议开启 `response_format={"type": "json_object"}` 并包裹 `{"items": [...]}`）；
-  - 每本书输出字段：
-    - `raw_id`: int
-    - `category`: **严格限定 12 个主类目枚举之一**（解析后代码校验，非法值兜底归类）
-    - `tags`: 3~5 个精炼中文标签（如 `["硬科幻", "太空歌剧", "宇宙文明"]`）
-    - `summary`: 50~80 字客观流畅的中文内容简介（不要写“本书暂无简介”）
-- **异常重试**：单批失败指数退避重试 3 次；仍失败的条目单独记录并支持单条补跑。
-
-### Step 4：硅基流动批量向量化 `data_pipeline/build_embeddings.py`
-- 按 [01-data-schema.md](../01-data-schema.md#五向量文件契约databook_vectorsnpy--databook_id_mapjson) 格式拼接每本书的输入文本；
+### Step 2：`data_pipeline/build_embeddings.py`（向量建库，约 1 分钟）
+- 读取 2,025 本纯图书，按以下格式拼接文本：
+  ```text
+  书名：{title} | 作者：{author} | 分类：{category} | 简介：{summary}
+  ```
 - 调用硅基流动 `BAAI/bge-large-zh-v1.5`（读取 `.env` 中的 `EMBEDDING_*` 变量）；
-- **批次与限流**：每批 `32~64` 本，批间 `time.sleep(0.3~0.5)`，遇 `429` 或网络抖动指数退避重试；
-- 输出 L2 归一化后的 `data/book_vectors.npy`（`shape=(N, 1024), dtype=float32`）和 `data/book_id_map.json`（顺序必须与 SQLite `books.id` 严格一一对应）。
+- 每批 `32~64` 本，批间 `time.sleep(0.3)`，加 3 次指数退避重试；
+- 输出 L2 归一化后的 `data/book_vectors.npy`（`(2025, 1024)`, `float32`, ~8.3 MB）和 `data/book_id_map.json`（严格按 `work_id` 对应）。
 
-### Step 5：PySpark 统计分析 + MLlib 离线相似书 `data_pipeline/spark_analytics.py`
-**产出 1：`data/spark_analytics.json`**
-- 基于清洗去重后的数据及打标后的 5,000 本书，用 Spark DataFrame 聚合计算：
-  - `category_distribution`（12 类目书量、均分、平均加权分）
-  - `rating_distribution`（5 个评分区间桶）
-  - `top_authors`（上榜数量 Top 20 作者及均分）
-  - `publish_year_trend`（按年代 `1980s` / `1990s` / `2000s` / `2010s` / `2020s` 统计）
-- 严格匹配 [01-data-schema.md](../01-data-schema.md#六pyspark-离线统计产物契约dataspark_analyticsjson) 结构，通过 `.toPandas()` 转为 JSON 写入。
+### Step 3：`data_pipeline/build_sqlite.py`（原子化构建 `data/library.db`）
+- 严格按 [01-data-schema.md](../01-data-schema.md#三sqlite-数据库建表-ddldatalibrarydb共-8-张表) 创建全部 **8 张表**及索引；
+- 导入：
+  - `books`（2,025 本纯图书，保留 `cover_path` 如 `covers/981.webp` 和 `source_url`，填充 `weighted_score`）；
+  - `book_reviews`（仅限纯图书对应的短评）；
+  - `book_similarities`（ALS 隐向量 Top-6）；
+  - `als_recommendations`（ALS 离线用户推荐）；
+- 播种 3 个真实历史映射演示用户（`#865 编程与投资读者`、`#1436 推理悬疑迷`、`#1262 中国文学读者`），并从 `ratings.csv` 选取各自 `train` 集 `star >= 4` 的最近 8 本纯图书写入 `user_shelf`（`source='seed'`）+ 插入初始 `search_history`。
 
-**产出 2：PySpark MLlib TF-IDF 离线相似书（写入 `book_similarities`）**
-- 使用 `pyspark.ml.feature`：`RegexTokenizer` / 中文简单切词（推荐直接把 `tags` 空格拼接 + `title`/`summary` 用 `jieba` 预切词成 `tokens` 列，再用 Spark `CountVectorizer` / `HashingTF` + `IDF` + `Normalizer`）；
-- 对归一化后的稀疏/稠密特征计算余弦相似度（可用 `BucketedRandomProjectionLSH` 或分块矩阵点积），为每本书提取除自身外的 **Top-6 相似书**；
-- 最终输出 `data/intermediate/book_similarities.csv`（列：`book_id, similar_book_id, similarity`），供 `build_sqlite.py` 写入 `book_similarities` 表。
-
-### Step 6：汇总入库 `data_pipeline/build_sqlite.py` 与在线推荐引擎 `data_pipeline/recommender.py`
-- `build_sqlite.py`：原子化构建 `data/library.db`（建齐全部 6 张表 + 索引，导入 `books`、`book_similarities`，并播种 3 个演示用户及其初始收藏/搜索历史）。
-- `recommender.py`：严格按照 [03-agent-and-algo-interface.md](../03-agent-and-algo-interface.md#一a-暴露给-b--c-的模块data_pipelinerecommenderpy) 实现 `BookSearchEngine` 类（`search_books`、`recommend_for_user`、`get_rankings`），**零 `pyspark` 导入**，内置 Embedding API 超时/缺失自动降级为关键词检索的兜底逻辑。
+### Step 4：`data_pipeline/recommender.py`（在线三路融合推荐引擎）
+- 严格按 [03-agent-and-algo-interface.md](../03-agent-and-algo-interface.md#一a-暴露给-b--c-的模块data_pipelinerecommenderpy) 实现 `BookSearchEngine`：
+  - **严禁 `import pyspark`**；
+  - `cover_url` 统一由 `cover_path` 映射为 `"/covers/<文件名>"`；
+  - `search_books`（关键词 + NumPy 向量余弦双路混合，5 星制归一化 `weighted_score / 5.0`）；
+  - `recommend_for_user`（**ALS 协同过滤 + 实时书架/搜索向量 + 类目偏好 三路融合**，自动降级与冷启动兜底，生成可解释 `reason`）；
+  - `get_rankings`（`weighted` / `rating` / `popular`）；
+  - 属性 `vectors_loaded`、`vector_count`、`als_available` 供 `/api/health` 读取。
 
 ---
 
 ## 三、自测与验收清单
 
-- [ ] `data/library.db` 表结构与 [01-data-schema.md](../01-data-schema.md) 完全一致，所有 5,000 本书（样例阶段 100 本）的 `category` 均落在 12 个枚举内，`tags` 可正常 `json.loads()`，`summary` 非空。
-- [ ] `data/book_vectors.npy` 形状为 `(N, 1024)`、`dtype=float32`、无 NaN、行范数≈1.0，与 `book_id_map.json` 长度一致且所有 ID 存在于 `books` 表。
-- [ ] `data/spark_analytics.json` 字段完整、可被 `json.load()` 解析，包含 PySpark 引擎标识及真实聚合统计数。
-- [ ] `book_similarities` 表每本书有 Top-6 相似书（无自身匹配 `book_id == similar_book_id`）。
-- [ ] 脱离 Java/Spark 环境执行以下自测命令全部通过：
+- [ ] `data/library.db` 含完整 8 张表，`books` 表精确 **2,025 行**（全为纯图书），`book_reviews` / `book_similarities` / `als_recommendations` 均非空，3 个演示账号各有 `source='seed'` 初始书架。
+- [ ] `data/book_vectors.npy` 形状 `(2025, 1024)`、`dtype=float32`、无 NaN、行范数≈1.0，与 `book_id_map.json` 严格对齐且全部 ID 存在于 `books`。
+- [ ] `data/spark_analytics.json` 含真实计算出的 `als_metrics`（`rmse`、`mae`、`evaluated_test_rows`）及 26 类目分布、5 星制评分区间桶。
+- [ ] 脱离 Java/Spark 环境运行以下自测命令全部通过：
   ```bash
-  python -c "from data_pipeline.recommender import BookSearchEngine; e=BookSearchEngine(); print('search:', len(e.search_books('像三体一样宏大的科幻', top_k=5))); print('rank:', len(e.get_rankings('weighted', limit=5))); print('rec:', e.recommend_for_user(1, [1,2], ['科幻'], limit=5)['strategy'])"
+  python -c "from data_pipeline.recommender import BookSearchEngine; e=BookSearchEngine(); print('search:', len(e.search_books('适合新手的Python入门', top_k=5))); print('rank:', len(e.get_rankings('weighted', limit=5))); print('rec:', e.recommend_for_user(1, 865, [1], ['Python'], limit=5)['strategy'])"
   ```
-- [ ] 将 `EMBEDDING_API_KEY` 临时置空后再次执行 `e.search_books('计算机', mode='hybrid')`，能正常降级返回关键词结果而不抛异常。
+- [ ] 将 `EMBEDDING_API_KEY` 临时置空后调用 `e.search_books('推理', mode='hybrid')` 能平滑降级返回关键词结果而不崩溃。
+- [ ] 所有 `cover_url` 均形如 `/covers/<文件名>`，与 `data/recommend/covers/` 真实文件一一对应。

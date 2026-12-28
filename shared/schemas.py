@@ -1,4 +1,4 @@
-"""前后端及模块间共享的 Pydantic v2 数据模型（严格对应 docs/02-api-contract.md）。"""
+"""前后端及模块间共享的 Pydantic v2 数据模型（v2.0：严格对应 recommend 数据集与 docs/02-api-contract.md）。"""
 
 from __future__ import annotations
 
@@ -9,31 +9,45 @@ from pydantic import BaseModel, Field
 
 class BookCard(BaseModel):
     index: int | None = None
-    id: int
+    id: int  # 对应 work_id（允许跳号）
     title: str
     author: str = "未知作者"
     publisher: str = ""
     publish_year: int | None = None
-    rating: float = 0.0
+    isbn: str = ""
+    rating: float = Field(default=0.0, ge=0.0, le=5.0)
     rating_count: int = 0
-    weighted_score: float = 0.0
-    category: str
-    tags: list[str] = Field(default_factory=list)
+    weighted_score: float = Field(default=0.0, ge=0.0, le=5.0)
+    category: str  # 26 个 primary_tag 之一
     summary: str = ""
-    cover_url: str | None = None
+    cover_url: str | None = None  # 本地静态挂载路径，如 "/covers/1.jpg" 或 "/covers/981.webp"
+    source_url: str = ""  # NeoDB / 书目来源原条目链接
     in_shelf: bool | None = None
     match_score: float | None = None
     reason: str | None = None
 
 
 class BookDetail(BookCard):
-    price: str = ""
+    edition_title: str = ""
+    version_count: int = 1
+    description_type: str = ""
+    provider: str = "NeoDB"
+
+
+class BookReviewItem(BaseModel):
+    id: int | None = None
+    star: int = Field(..., ge=1, le=5)
+    vote_count: int = 0
+    review_date: str = ""
+    comment: str
 
 
 class UserInfo(BaseModel):
     id: int
+    dataset_user_id: int | None = None
     username: str
     persona: str = ""
+    liked_tags: str = ""
     shelf_count: int = 0
     created_at: str = ""
 
