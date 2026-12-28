@@ -1,0 +1,132 @@
+import { reactive } from 'vue'
+import * as api from '@/api/client'
+
+const LS_USER_KEY = 'library-agent.currentUserId'
+
+export const store = reactive({
+  ready: false,
+  loading: false,
+  error: '',
+  users: [],
+  currentUserId: null,
+  shelfIds: [],
+  shelfCount: 0,
+  // 版本号：书架/用户变化时自增，页面 watch 它刷新数据
+  shelfVersion: 0,
+  recVersion: 0,
+  // 全局图书详情弹层
+  detailBookId: null,
+  toast: { visible: false, message: '', type: 'info', timer: null },
+})
+
+export function currentUser() {
+  return store.users.find((u) => u.id === store.currentUserId) || null
+}
+
+export function isInShelf(bookId) {
+  return store.shelfIds.includes(Number(bookId))
+}
+
+export async function initStore() {
+  if (store.ready || store.loading) return
+  store.loading = true
+  store.error = ''
+  try {
+    const { users } = await api.getUsers()
+    store.users = users || []
+    const saved = Number(localStorage.getItem(LS_USER_KEY))
+    const found = store.users.find((u) => u.id === saved)
+    store.currentUserId = found ? found.id : (store.users[0]?.id ?? null)
+    if (store.currentUserId) localStorage.setItem(LS_USER_KEY, String(store.currentUserId))
+    await refreshShelf()
+    store.ready = true
+  } catch (err) {
+    store.error = err?.message || '初始化失败，请检查后端服务是否已启动'
+  } finally {
+    store.loading = false
+  }
+}
+
+export async function refreshShelf() {
+  if (!store.currentUserId) return
+  try {
+    const data = await api.getShelf(store.currentUserId)
+    store.shelfIds = (data.items || []).map((i) => Number(i.book_id))
+    store.shelfCount = data.total ?? store.shelfIds.length
+    const u = store.users.find((x) => x.id === store.currentUserId)
+    if (u) u.shelf_count = store.shelfCount
+  } catch {
+    // 静默失败：保留上次状态，页面另有错误提示
+  }
+}
+
+export async function switchUser(userId) {
+  if (!userId || userId === store.currentUserId) return
+  store.currentUserId = Number(userId)
+  localStorage.setItem(LS_USER_KEY, String(store.currentUserId))
+  await refreshShelf()
+  store.shelfVersion += 1
+  store.recVersion += 1
+}
+
+export async function createAndSwitchUser(username, persona = '') {
+  const { user, created } = await api.createUser({ username, persona })
+  store.users = store.users.some((u) => u.id === user.id) ? store.users : [...store.users, user]
+  await switchUser(user.id)
+  return { user, created }
+}
+
+export async function reloadUsers() {
+  const { users } = await api.getUsers()
+  store.users = users || []
+}
+
+/** 书架发生变化（手动/AI 添加、移除）后调用：刷新角标 + 通知首页重算推荐 */
+export async function notifyShelfChanged() {
+  await refreshShelf()
+  store.shelfVersion += 1
+  store.recVersion += 1
+}
+
+export async function addBookToShelf(bookId, source = 'manual') {
+  if (!store.currentUserId) return null
+  const res = await api.addToShelf({ user_id: store.currentUserId, book_id: bookId, source })
+  if (res.action === 'added') {
+    await notifyShelfChanged()
+    showToast(`已把《${res.title}》加入书架`, 'success')
+  } else {
+    showToast(`《${res.title}》已在书架中`, 'info')
+  }
+  return res
+}
+
+export async function removeBookFromShelf(bookId) {
+  if (!store.currentUserId) return null
+  const res = await api.removeFromShelf(bookId, store.currentUserId)
+  await notifyShelfChanged()
+  showToast('已从书架移除', 'info')
+  return res
+}
+
+export function openBook(bookId) {
+  store.detailBookId = Number(bookId)
+}
+
+export function closeBook() {
+  store.detailBookId = null
+}
+
+export function showToast(message, type = 'info', duration = 2600) {
+  if (store.toast.timer) clearTimeout(store.toast.timer)
+  store.toast.message = message
+  store.toast.type = type
+  store.toast.visible = true
+  store.toast.timer = setTimeout(() => {
+    store.toast.visible = false
+  }, duration)
+}
+
+export function hideToast() {
+  if (store.toast.timer) clearTimeout(store.toast.timer)
+  store.toast.visible = false
+}
