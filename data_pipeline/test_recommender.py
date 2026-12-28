@@ -116,8 +116,71 @@ class EngineTests(unittest.TestCase):
         for b in first["books"]:
             BookCard.model_validate(b)
             self.assertTrue(b["reason"])
-        self.assertEqual(self.engine.recommend_for_user(1, None, [1], [])["strategy"], "category_keyword")
+        self.assertEqual(self.engine.recommend_for_user(1, None, [1], [])["strategy"], "als_only")
         self.assertEqual(self.engine.recommend_for_user(1, None, [], [])["strategy"], "cold_start_popular")
+
+    def test_recall_candidates_used_with_original_interface(self):
+        index = self.engine._candidates
+        self.assertIsNotNone(index)
+        self.assertEqual(len(index.users), 5000)
+        implicit, coread = index.for_user(865, [1])
+        self.assertTrue(implicit)
+        self.assertTrue(coread)
+        new_implicit, new_coread = index.for_user(None, [1])
+        self.assertFalse(new_implicit)
+        self.assertTrue(new_coread)
+        result = self.engine.recommend_for_user(1, 865, [1], [], limit=20)
+        ids = {book["id"] for book in result["books"]}
+        self.assertEqual(len(ids), 20)
+        self.assertTrue(ids <= (implicit.keys() | coread.keys()) - {1})
+        self.assertTrue(result["profile_summary"]["has_als_profile"])
+        self.assertTrue(any("读者" in book["reason"] for book in result["books"]))
+
+    def test_detail_tags_do_not_replace_public_fields(self):
+        engine = self.engine
+        index = engine._detail_tags
+        self.assertIsNotNone(index)
+        self.assertEqual(len(index.by_book), 2025)
+        seed = next(b for b in engine.search_books("三体", mode="keyword") if b["title"] == "三体")
+        self.assertEqual(seed["id"], 332)
+        self.assertEqual(seed["category"], "中国文学")
+        self.assertNotIn("tags", seed)
+        self.assertIn("硬科幻", index.by_book[seed["id"]])
+        scores = index.scores([seed["id"]], ["硬科幻"])
+        for work_id in (333, 334):
+            self.assertEqual(scores[work_id], (1., "硬科幻"))
+        nautical = next(b for b in engine.search_books("海底两万里", mode="keyword")
+                        if b["title"] == "海底两万里")
+        self.assertGreater(scores[nautical["id"]][0], 0.)
+        with patch.object(engine._candidates, "fold_in", return_value={}):
+            result = engine.recommend_for_user(1, None, [seed["id"]], ["硬科幻"], limit=5)
+        self.assertEqual(result["profile_summary"]["top_categories"], ["中国文学"])
+        self.assertTrue(all("tags" not in b and b["id"] != seed["id"] for b in result["books"]))
+        self.assertTrue(any("硬科幻" in b["reason"] for b in result["books"]))
+
+    def test_new_user_als_fold_in_uses_only_the_shelf(self):
+        engine = self.engine
+        index = engine._candidates
+        self.assertTrue(index.fold_in_ready)
+        shelf = [332, 1413, 1579]
+        blocked = set(shelf) | {333}
+        scores = index.fold_in(shelf, blocked)
+        self.assertTrue(scores)
+        self.assertTrue(set(scores).isdisjoint(blocked))
+        self.assertEqual(max(scores.values()), 1.)
+        self.assertEqual(index.fold_in([], set()), {})
+        self.assertEqual(index.fold_in([999999999], set()), {})
+        self.assertEqual(index.fold_in(shelf + [332], blocked), scores)
+        self.assertNotEqual(index.fold_in(shelf[:1], blocked), scores)
+        before = engine.recommend_for_user(999999, None, [], [])
+        with patch.object(index, "fold_in", return_value={}):
+            without_factors = engine.recommend_for_user(999999, None, shelf, [], exclude_ids=blocked)
+        after = engine.recommend_for_user(999999, None, shelf, [], exclude_ids=blocked)
+        self.assertEqual(before["strategy"], "cold_start_popular")
+        self.assertEqual(without_factors["strategy"], "category_keyword")
+        self.assertEqual(after["strategy"], "als_only")
+        self.assertFalse(after["profile_summary"]["has_als_profile"])
+        self.assertTrue(all(b["id"] not in blocked for b in after["books"]))
 
     def test_vectors_and_api_failure(self):
         with patch.dict(os.environ, {"EMBEDDING_API_KEY": "local-test-value"}):
@@ -134,6 +197,8 @@ class EngineTests(unittest.TestCase):
                 self.assertEqual(engine.recommend_for_user(1, 865, [1], ["Python"])["strategy"],
                                  "als_vector_hybrid")
                 self.assertEqual(engine.recommend_for_user(1, None, [1], ["Python"])["strategy"],
+                                 "als_vector_hybrid")
+                self.assertEqual(engine.recommend_for_user(1, None, [], ["Python"])["strategy"],
                                  "vector_category")
             with patch.object(emb, "query_vector", side_effect=httpx.ReadTimeout("offline")):
                 self.assertTrue(engine.search_books("Python"))

@@ -5,18 +5,20 @@ import logging
 import os
 import re
 import unicodedata
+from zipfile import BadZipFile
 
 import httpx
 import numpy as np
 
 from .catalog import database_path, load_als, load_catalog, path_of, search_candidate_ids
 from . import embedding as emb
+from .detail_tags import DetailTagIndex, TAG_CANDIDATE_LIMIT, TAG_FILE, TAG_SHARE, TOPIC
+from .recall import CandidateIndex
 
 
 log = logging.getLogger(__name__)
 BAD_VECTOR = (httpx.HTTPError, ValueError, TypeError, KeyError, OSError, EOFError, OverflowError)
 FILLER = re.compile(r"有没有|我想|想看|想读|推荐|适合|一样|一些|一本|几本|关于|可以|什么|哪些|好看|喜欢|希望|最近|类似|那种|这种|最好|阅读|读书|给我|^像")
-TOPIC = re.compile(r"科幻|奇幻|武侠|推理|悬疑|言情|历史|冒险|编程|心理|投资|文学|哲学|经济|传记")
 
 
 def norm(value):
@@ -70,8 +72,24 @@ class BookSearchEngine:
         book_id_map_path: str = "data/book_id_map.json",
     ) -> None:
         self._db_path = database_path(db_path)
-        self._books, self.als_available = load_catalog(db_path)
+        self._books, self._sqlite_als = load_catalog(db_path)
         self.book_count = len(self._books)
+        self._candidates = None
+        candidates_path = self._db_path.with_name("recommend_candidates.npz")
+        if candidates_path.is_file():
+            try:
+                self._candidates = CandidateIndex(candidates_path, self._books)
+            except (OSError, ValueError, TypeError, KeyError, EOFError, BadZipFile) as exc:
+                log.warning("Candidate artifact unavailable (%s). Using SQLite recommendations.",
+                            type(exc).__name__)
+        self.als_available = self._sqlite_als or self._candidates is not None
+        self._detail_tags = None
+        tags_path = self._db_path.with_name(TAG_FILE)
+        if tags_path.is_file():
+            try:
+                self._detail_tags = DetailTagIndex(tags_path, self._books)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                log.warning("Detail tags unavailable (%s). Using category preferences.", type(exc).__name__)
         self._fields = {i: tuple(norm(book[key]) for key in ("title", "author", "category", "summary"))
                         for i, book in self._books.items()}
         self._mode = ContextVar("book_search_mode", default="keyword")
@@ -201,46 +219,84 @@ class BookSearchEngine:
         shelf = [i for i in dict.fromkeys(shelf_book_ids) if i in self._books]
         queries = [q.strip() for q in recent_queries if q.strip()][:5]
         categories = Counter(self._books[i]["category"] for i in shelf)
-        als = load_als(self._db_path, dataset_user_id) if self.als_available and dataset_user_id is not None else {}
+        implicit, coread = self._candidates.for_user(dataset_user_id, shelf) if self._candidates else ({}, {})
+        als = load_als(self._db_path, dataset_user_id) if (
+            self._sqlite_als and not implicit and dataset_user_id is not None
+        ) else {}
+        has_offline_als = bool(implicit or als)
+        folded = self._candidates.fold_in(shelf, blocked) if (
+            self._candidates is not None and not has_offline_als and shelf
+        ) else {}
+        implicit = implicit or folded
+        has_als = has_offline_als or bool(folded)
         profile = dict(shelf_count=len(shelf), top_categories=[c for c,_ in categories.most_common(5)],
-                       recent_queries=queries, has_als_profile=bool(als))
-        if not als and not shelf and not queries:
+                       recent_queries=queries, has_als_profile=has_offline_als)
+        if not has_als and not shelf and not queries:
             books = [card(b, b["weighted_score"] / 5, "按加权星级推荐")
                      for b in self.get_rankings(limit=max(limit, 0) + len(blocked)) if b["id"] not in blocked]
             return dict(strategy="cold_start_popular", profile_summary=profile, books=books[:max(limit, 0)])
 
         similarity, semantic_reason = self._interest(shelf, queries)
-        if als and similarity is not None:
+        if has_als and similarity is not None:
             strategy, weights = "als_vector_hybrid", (.45, .35, .12, .08)
         elif similarity is not None:
             strategy, weights = "vector_category", (0, .68, .20, .12)
-        elif als:
+        elif has_als:
             strategy, weights = "als_only", (.60, 0, .25, .15)
         else:
             strategy, weights = "category_keyword", (0, 0, .65, .35)
 
         hints = [(query, norm(query), terms(query)) for query in queries]
+        recalled = (implicit.keys() | coread.keys()) - blocked
+        detail_scores = self._detail_tags.scores(shelf, queries) if self._detail_tags else {}
+        if recalled and not has_offline_als and detail_scores:
+            # A small shelf-only co-reading pool may omit books with the requested tags.
+            extra = sorted((i for i in detail_scores if i not in blocked and i not in recalled),
+                           key=lambda i: (-detail_scores[i][0], -self._books[i]["weighted_score"], i))
+            recalled.update(extra[:TAG_CANDIDATE_LIMIT])
+        candidates = sorted(recalled) if len(recalled) >= max(limit, 1) else self._books
+        tag_share = TAG_SHARE if any(i in detail_scores and i not in blocked for i in candidates) else 0.
         ranked = []
-        for book in self._books.values():
-            book_id = book["id"]
+        for book_id in candidates:
             if book_id in blocked:
                 continue
+            book = self._books[book_id]
             predicted = als.get(book_id, 0)
+            implicit_score, coread_score = implicit.get(book_id, 0), coread.get(book_id, 0)
+            if implicit and coread:
+                collaborative = .2 * implicit_score + .8 * coread_score
+            elif implicit:
+                collaborative = implicit_score
+            elif coread and has_als:
+                collaborative = coread_score
+            else:
+                collaborative = predicted / 5
             semantic = float(similarity[self._index[book_id]]) if similarity is not None else 0
             preference = categories[book["category"]] / max(1, len(shelf))
-            components = (predicted / 5, semantic, preference, book["weighted_score"] / 5)
-            contributions = [weight * value for weight, value in zip(weights, components)]
+            detail, tag = detail_scores.get(book_id, (0., ""))
+            contributions = (
+                weights[0] * collaborative, weights[1] * semantic,
+                weights[2] * (1 - tag_share) * preference, weights[2] * tag_share * detail,
+                weights[3] * book["weighted_score"] / 5,
+            )
             kw, hint = max(((keyword(self._fields[book_id], phrase, parts), query)
                             for query, phrase, parts in hints), default=(0., ""))
             reason = "按加权星级推荐"
-            evidence = max(range(3), key=contributions.__getitem__)
+            evidence = max(range(4), key=contributions.__getitem__)
             if contributions[evidence] > 0:
                 if evidence == 0:
-                    reason = f"ALS 预测你可能会给 {predicted:.1f} 星"
+                    if coread_score and .8 * coread_score >= .2 * implicit_score:
+                        reason = "与你有相似阅读记录的读者也常读"
+                    elif implicit_score:
+                        reason = "ALS 根据你收藏的图书推荐" if folded else "ALS 根据你的历史评分推荐"
+                    else:
+                        reason = f"ALS 预测你可能会给 {predicted:.1f} 星"
                 elif evidence == 1:
                     reason = semantic_reason
-                else:
+                elif evidence == 2:
                     reason = f"匹配你常读的类目「{book['category']}」"
+                else:
+                    reason = f"匹配你的主题偏好「{tag}」"
             elif kw > 0:
                 reason = f"匹配近期搜索「{hint[:30]}」"
             ranked.append((sum(contributions), kw, book, reason))

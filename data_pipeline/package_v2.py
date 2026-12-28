@@ -9,16 +9,18 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from .build_sqlite import build
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "data/BC_recommender_v2.zip"
+OUTPUT = ROOT / "data/BC_recommender_v2_fold_in.zip"
 
 
 def main():
     required = [
-        "data/book_vectors.npy", "data/book_id_map.json",
+        "data/book_vectors.npy", "data/book_id_map.json", "data/recommend_candidates.npz",
+        "data/book_detail_tags.json",
         "data/book_vectors.meta.json", "data/spark_analytics.json",
         "data_pipeline/__init__.py", "data_pipeline/BC_QUICKSTART.md",
         "data_pipeline/catalog.py", "data_pipeline/embedding.py",
-        "data_pipeline/recommender.py", "data_pipeline/demo_recommender.py",
+        "data_pipeline/recommender.py", "data_pipeline/recall.py", "data_pipeline/detail_tags.py",
+        "data_pipeline/demo_recommender.py",
         "data_pipeline/build_embeddings.py", "data_pipeline/test_recommender.py",
         "data_pipeline/schema_v2.sql",
         "shared/__init__.py", "shared/constants.py", "shared/schemas.py",
