@@ -3,7 +3,8 @@
 .env.local
 .env.*.local
 
-# === 原始大数据集与中间缓存（防止仓库爆炸） ===
+# === 数据集原件、50MB 本地封面图与中间产物（通过群文件/网盘分发） ===
+data/recommend/
 data/raw/*
 !data/raw/.gitkeep
 data/intermediate/

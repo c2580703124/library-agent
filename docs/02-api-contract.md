@@ -1,50 +1,62 @@
-# 02 — 前后端 REST API 契约
+# 02 — 前后端 REST API 契约（v2.0）
 
 本文件是 **C（后端 FastAPI）** 与 **D（前端 Vue 3）** 之间的唯一接口契约。
 
 - **后端地址**：`http://localhost:8000`
-- **接口前缀**：`/api`（前端通过 Vite dev server 代理 `/api` 到 `http://localhost:8000`）
-- **数据格式**：统一 `application/json; charset=utf-8`
+- **接口前缀**：`/api`（前端 Vite 代理 `/api` 与 `/covers` 到 `http://localhost:8000`）
+- **静态封面路径**：`/covers/<文件名>`（如 `/covers/1.jpg`、`/covers/981.webp`，由 FastAPI `StaticFiles(directory=COVERS_DIR)` 提供）
+- **评分制**：全站统一 **5 星制（`0.0 ~ 5.0`）**
 - **响应方式**：全部为普通 JSON 同步响应（**不使用 SSE 流式输出**）
-- **错误响应格式**（FastAPI 默认）：HTTP `400 / 404 / 422 / 500`，Body 为：
-  ```json
-  { "detail": "人类可读的错误原因描述" }
-  ```
+- **错误响应格式**：HTTP `400 / 404 / 422 / 500`，Body 为 `{ "detail": "人类可读的错误原因描述" }`
 
 ---
 
 ## 一、通用复用数据结构
 
-### 1. `BookCard`（列表/推荐/榜单/搜索/聊天卡片统一返回）
-```json
-{
-  "id": 101,
-  "title": "深入理解计算机系统（原书第2版）",
-  "author": "Randal E. Bryant / David O'Hallaron",
-  "publisher": "机械工业出版社",
-  "publish_year": 2011,
-  "rating": 9.7,
-  "rating_count": 1196,
-  "weighted_score": 9.4821,
-  "category": "计算机",
-  "tags": ["计算机系统", "底层原理", "经典教材"],
-  "summary": "从程序员视角系统讲解计算机系统的核心概念，串联硬件、汇编、操作系统与网络原理。",
-  "cover_url": null,
-  "in_shelf": false,
-  "match_score": 0.8742,
-  "reason": "与你收藏的《计算机程序设计艺术》主题高度相近"
-}
-```
-> 字段说明：`in_shelf`（可选，传了 `user_id` 时返回布尔值）、`match_score`（可选，检索或推荐接口返回）、`reason`（可选，个性化推荐或 Agent 推荐理由）。
-
-### 2. `UserInfo`
+### 1. `BookCard`（列表 / 推荐 / 榜单 / 搜索 / 聊天卡片统一返回）
 ```json
 {
   "id": 1,
-  "username": "科幻硬核控",
-  "persona": "偏爱硬科幻、宇宙文明与宏大叙事",
-  "shelf_count": 5,
-  "created_at": "2026-12-27 16:00:00"
+  "title": "\"笨办法\"学Python",
+  "author": "Zed A.Shaw",
+  "publisher": "人民邮电出版社",
+  "publish_year": 2014,
+  "isbn": "9787115350541",
+  "rating": 3.5,
+  "rating_count": 4,
+  "weighted_score": 3.8250,
+  "category": "编程",
+  "summary": "本书是一本Python入门书籍，适合对计算机了解不多，没有学过编程，但对编程感兴趣的读者学习使用……",
+  "cover_url": "/covers/1.jpg",
+  "source_url": "https://neodb.social/book/6vxqyz8cUUJTwKLeZ5H7Ot",
+  "in_shelf": false,
+  "match_score": 0.8742,
+  "reason": "PySpark ALS 预测星级 4.5 ★，与你书架偏好高度契合"
+}
+```
+> **封面路径规则**：`cover_url` 由后端根据数据库 `cover_path`（例如 `covers/981.webp`）提取文件名拼成 `"/covers/981.webp"`；前端若图片加载失败，自动降级为 `BookCover.vue` 精装书封样式。
+
+### 2. `BookReviewItem`（详情页真实短评）
+```json
+{
+  "id": 12,
+  "star": 4,
+  "vote_count": 5,
+  "review_date": "2015-08-24",
+  "comment": "很好的手把手新手编程体验书，能快速消除对编程的恐惧感……"
+}
+```
+
+### 3. `UserInfo`
+```json
+{
+  "id": 1,
+  "dataset_user_id": 865,
+  "username": "编程与投资读者",
+  "persona": "偏爱编程技术、投资理财与经典名著（真实用户 #865）",
+  "liked_tags": "编程|投资|经典名著",
+  "shelf_count": 8,
+  "created_at": "2026-12-28 09:30:00"
 }
 ```
 
@@ -54,172 +66,152 @@
 
 | # | Method | 路径 | 说明 |
 | --- | --- | --- | --- |
-| 1 | `GET` | `/api/health` | 健康检查（含书库书量、向量是否加载） |
+| 1 | `GET` | `/api/health` | 健康检查（书量、向量、ALS 数据状态） |
 | 2 | `GET` | `/api/users` | 获取全部演示/已创建用户列表 |
 | 3 | `POST` | `/api/users` | 按昵称切换或新建轻量账号（get-or-create） |
-| 4 | `GET` | `/api/books/categories` | 获取 12 个主类目及各自书量 |
-| 5 | `GET` | `/api/books/recommendations` | 首页个性化推荐（支持“换一批”与 `exclude_ids`） |
-| 6 | `GET` | `/api/books/rankings` | 排行榜（加权综合 / 评分 / 热度，可按类目筛选） |
-| 7 | `GET` | `/api/books/analytics` | 获取 PySpark 馆藏统计分析 JSON |
-| 8 | `GET` | `/api/books/search` | 关键词/混合检索（传 `user_id` 时记录搜索历史） |
-| 9 | `GET` | `/api/books/{book_id}` | 图书详情 + PySpark MLlib Top-6 相似书 |
+| 4 | `GET` | `/api/books/categories` | 获取全部 26 个主类目及各自书量 |
+| 5 | `GET` | `/api/books/recommendations` | 首页三路融合推荐（支持“换一批”与 `exclude_ids`） |
+| 6 | `GET` | `/api/books/rankings` | 排行榜（加权星级 / 均星 / 热度，可按类目筛选） |
+| 7 | `GET` | `/api/books/analytics` | 获取 PySpark 统计与 ALS 模型评估 JSON |
+| 8 | `GET` | `/api/books/search` | 关键词/语义混合检索（传 `user_id` 时记录搜索历史） |
+| 9 | `GET` | `/api/books/{book_id}` | 图书详情 + 真实高赞短评（Top-5）+ ALS Top-6 相似书 |
 | 10 | `GET` | `/api/shelf` | 获取用户收藏书架列表 |
 | 11 | `POST` | `/api/shelf` | 手动加入书架（幂等） |
 | 12 | `DELETE` | `/api/shelf/{book_id}` | 从书架移除 |
 | 13 | `GET` | `/api/chat/history` | 获取用户某会话的历史消息 |
 | 14 | `POST` | `/api/chat` | 发送对话消息给 AI 导读 Agent |
 
-> **路由顺序提醒（C 必看）**：FastAPI 中 `/api/books/categories`、`/recommendations`、`/rankings`、`/analytics`、`/search` **必须注册在 `/api/books/{book_id}` 之前**，否则字符串会被当成 `book_id` 解析报错 422。
+> **路由顺序铁律（C 必看）**：`/api/books/categories`、`/recommendations`、`/rankings`、`/analytics`、`/search` **必须注册在 `/api/books/{book_id}` 之前**。
 
 ---
 
 ## 三、接口详细规范与 JSON 示例
 
 ### 1. `GET /api/health`
-响应 `200`：
 ```json
 {
   "status": "ok",
-  "book_count": 5000,
+  "book_count": 2025,
   "vectors_loaded": true,
-  "vector_count": 5000,
+  "vector_count": 2025,
+  "als_available": true,
   "llm_model": "deepseek-flash",
   "embedding_model": "BAAI/bge-large-zh-v1.5"
 }
 ```
 
 ### 2. `GET /api/users`
-响应 `200`：
 ```json
 {
   "users": [
-    { "id": 1, "username": "科幻硬核控", "persona": "偏爱硬科幻、宇宙文明与宏大叙事", "shelf_count": 5, "created_at": "2026-12-27 16:00:00" },
-    { "id": 2, "username": "计算机学习者", "persona": "关注操作系统、算法与工程实践", "shelf_count": 5, "created_at": "2026-12-27 16:00:00" },
-    { "id": 3, "username": "人文历史读者", "persona": "喜欢文学经典、历史传记与社会观察", "shelf_count": 5, "created_at": "2026-12-27 16:00:00" }
+    { "id": 1, "dataset_user_id": 865, "username": "编程与投资读者", "persona": "偏爱编程技术、投资理财与经典名著（真实用户 #865）", "liked_tags": "编程|投资|经典名著", "shelf_count": 8, "created_at": "2026-12-28 09:30:00" },
+    { "id": 2, "dataset_user_id": 1436, "username": "推理悬疑迷", "persona": "钟爱推理悬疑、经典名著与武侠小说（真实用户 #1436）", "liked_tags": "推理|经典名著|武侠小说", "shelf_count": 8, "created_at": "2026-12-28 09:30:00" },
+    { "id": 3, "dataset_user_id": 1262, "username": "中国文学读者", "persona": "偏爱中国文学、经典名著与深度叙事（真实用户 #1262）", "liked_tags": "中国文学|经典名著|推理", "shelf_count": 8, "created_at": "2026-12-28 09:30:00" }
   ]
 }
 ```
 
 ### 3. `POST /api/users`
-请求体：
-```json
-{ "username": "小明", "persona": "想找轻松好读的悬疑小说" }
-```
-响应 `200`（若 `username` 已存在则直接返回已有用户，`created: false`）：
+请求体：`{ "username": "小明", "persona": "喜欢轻松好读的绘本与随笔" }`
+响应 `200`（已存在则 `created: false`）：
 ```json
 {
-  "user": { "id": 4, "username": "小明", "persona": "想找轻松好读的悬疑小说", "shelf_count": 0, "created_at": "2026-12-27 17:10:00" },
+  "user": { "id": 4, "dataset_user_id": null, "username": "小明", "persona": "喜欢轻松好读的绘本与随笔", "liked_tags": "", "shelf_count": 0, "created_at": "2026-12-28 10:05:00" },
   "created": true
 }
 ```
 
 ### 4. `GET /api/books/categories`
-响应 `200`：
 ```json
 {
   "categories": [
-    { "category": "计算机", "count": 620 },
-    { "category": "文学小说", "count": 580 }
+    { "category": "编程", "count": 331 },
+    { "category": "青春文学", "count": 323 },
+    { "category": "推理", "count": 308 }
   ]
 }
 ```
 
 ### 5. `GET /api/books/recommendations`
-- Query：`user_id`（int，必填）、`limit`（int，默认 `12`，范围 `1~30`）、`exclude_ids`（可选，逗号分隔的 `book_id` 字符串，如 `"12,45,88"`，用于“换一批”避免重复）。
+- Query：`user_id`（int，必填）、`limit`（默认 `12`，范围 `1~30`）、`exclude_ids`（可选，逗号分隔的 `work_id`，用于“换一批”）。
 - 响应 `200`：
 ```json
 {
   "user_id": 1,
-  "strategy": "hybrid_vector_tag",
+  "strategy": "als_vector_hybrid",
   "profile_summary": {
-    "shelf_count": 5,
-    "top_tags": ["硬科幻", "太空歌剧", "宇宙文明"],
-    "recent_queries": ["太空歌剧", "阿西莫夫"]
+    "shelf_count": 8,
+    "top_categories": ["编程", "投资", "经典名著"],
+    "recent_queries": ["Python 编程", "价值投资"],
+    "has_als_profile": true
   },
-  "books": [
-    {
-      "id": 205,
-      "title": "基地",
-      "author": "艾萨克·阿西莫夫",
-      "publisher": "江苏凤凰文艺出版社",
-      "publish_year": 2012,
-      "rating": 9.3,
-      "rating_count": 15420,
-      "weighted_score": 9.2814,
-      "category": "科幻奇幻",
-      "tags": ["太空歌剧", "硬科幻", "心理史学"],
-      "summary": "在银河帝国衰落前夕，心理史学家创立基地以缩短漫长的黑暗时代。",
-      "cover_url": null,
-      "in_shelf": false,
-      "match_score": 0.9125,
-      "reason": "匹配你的收藏偏好与标签「太空歌剧」"
-    }
-  ]
+  "books": [ /* BookCard[]，含 match_score 与可解释 reason */ ]
 }
 ```
-> `strategy` 取值：`"hybrid_vector_tag"`（有画像且向量可用）| `"tag_keyword"`（有画像但降级为标签匹配）| `"cold_start_popular"`（新用户冷启动，按贝叶斯综合分兜底）。
+> `strategy` 取值：`"als_vector_hybrid"` | `"vector_category"` | `"als_only"` | `"category_keyword"` | `"cold_start_popular"`。
 
 ### 6. `GET /api/books/rankings`
-- Query：`type`（`weighted` | `rating` | `popular`，默认 `weighted`）、`category`（可选，12 主类目之一）、`limit`（默认 `20`，最大 `100`）、`user_id`（可选，用于填充 `in_shelf`）。
-- 响应 `200`：
-```json
-{
-  "type": "weighted",
-  "category": null,
-  "books": [ /* BookCard[] */ ]
-}
-```
+- Query：`type`（`weighted` | `rating` | `popular`，默认 `weighted`）、`category`（可选，26 类目之一）、`limit`（默认 `20`，最大 `100`）、`user_id`（可选）。
+- 响应 `200`：`{ "type": "weighted", "category": null, "books": [ /* BookCard[] */ ] }`
 
 ### 7. `GET /api/books/analytics`
-- 原样返回 `data/spark_analytics.json`（完整结构见 [01-data-schema.md](01-data-schema.md#六pyspark-离线统计产物契约dataspark_analyticsjson)）。
+- 原样返回 `data/spark_analytics.json`（含 `als_metrics`，结构见 [01-data-schema.md](01-data-schema.md#六pyspark-离线统计与-als-评估契约dataspark_analyticsjson)）。
 
 ### 8. `GET /api/books/search`
-- Query：`q`（可选，关键词或自然语言描述）、`category`（可选）、`min_rating`（可选，float）、`mode`（`hybrid` | `keyword`，默认 `hybrid`）、`user_id`（可选；若同时有 `user_id` 和非空 `q`，后端自动写入 `search_history`）、`limit`（默认 `20`，最大 `50`）。
-- 响应 `200`：
-```json
-{
-  "query": "像三体一样宏大的科幻",
-  "mode_used": "hybrid",
-  "total": 12,
-  "books": [ /* BookCard[] */ ]
-}
-```
+- Query：`q`（关键词或自然语言）、`category`（可选）、`min_rating`（可选，`0.0 ~ 5.0`）、`mode`（`hybrid` | `keyword`，默认 `hybrid`）、`user_id`（可选；同时有非空 `q` 时记录 `search_history`）、`limit`（默认 `20`，最大 `50`）。
+- 响应 `200`：`{ "query": "适合零基础入门的Python书", "mode_used": "hybrid", "total": 12, "books": [ /* BookCard[] */ ] }`
 
 ### 9. `GET /api/books/{book_id}`
 - Query：`user_id`（可选）。
-- 响应 `200`（若不存在返回 `404`）：
+- 响应 `200`（不存在返回 `404`）：
 ```json
 {
   "book": {
-    "id": 101,
-    "title": "深入理解计算机系统（原书第2版）",
-    "author": "Randal E. Bryant / David O'Hallaron",
-    "publisher": "机械工业出版社",
-    "publish_year": 2011,
-    "price": "99.00元",
-    "rating": 9.7,
-    "rating_count": 1196,
-    "weighted_score": 9.4821,
-    "category": "计算机",
-    "tags": ["计算机系统", "底层原理", "经典教材"],
-    "summary": "从程序员视角系统讲解计算机系统的核心概念，串联硬件、汇编、操作系统与网络原理。",
-    "cover_url": null,
-    "in_shelf": true
+    "id": 1,
+    "title": "\"笨办法\"学Python",
+    "edition_title": "“笨办法”学Python（第3版）",
+    "author": "Zed A.Shaw",
+    "publisher": "人民邮电出版社",
+    "publish_year": 2014,
+    "isbn": "9787115350541",
+    "version_count": 1,
+    "rating": 3.5,
+    "rating_count": 4,
+    "weighted_score": 3.8250,
+    "category": "编程",
+    "summary": "本书是一本Python入门书籍……",
+    "description_type": "书目简介（节选）",
+    "cover_url": "/covers/1.jpg",
+    "source_url": "https://neodb.social/book/6vxqyz8cUUJTwKLeZ5H7Ot",
+    "provider": "NeoDB",
+    "in_shelf": false
   },
+  "reviews": [
+    {
+      "id": 12,
+      "star": 4,
+      "vote_count": 5,
+      "review_date": "2015-08-24",
+      "comment": "很好的手把手新手编程体验书……"
+    }
+  ],
   "similar_books": [
     {
-      "id": 102,
-      "title": "操作系统导论",
-      "author": "Remzi Arpaci-Dusseau",
-      "rating": 9.7,
-      "rating_count": 820,
-      "weighted_score": 9.3910,
-      "category": "计算机",
-      "tags": ["操作系统", "底层原理"],
-      "summary": "以轻松对话方式深入剖析虚拟化、并发与持久化三大主题。",
-      "cover_url": null,
+      "id": 42,
+      "title": "Python编程：从入门到实践",
+      "author": "Eric Matthes",
+      "publisher": "人民邮电出版社",
+      "publish_year": 2016,
+      "isbn": "9787115428028",
+      "rating": 4.4,
+      "rating_count": 120,
+      "weighted_score": 4.3271,
+      "category": "编程",
+      "summary": "适合各个层次Python读者的入门经典……",
+      "cover_url": "/covers/42.jpg",
+      "source_url": "https://neodb.social/book/example",
       "in_shelf": false,
-      "match_score": 0.6421
+      "match_score": 0.9120
     }
   ]
 }
@@ -231,166 +223,94 @@
 ```json
 {
   "user_id": 1,
-  "total": 5,
+  "total": 8,
   "items": [
     {
-      "book_id": 101,
+      "book_id": 1,
       "source": "agent",
-      "added_at": "2026-12-27 17:30:00",
+      "added_at": "2026-12-28 10:30:00",
       "book": { /* BookCard */ }
     }
   ]
 }
 ```
+> `source` 取值：`"seed"`（真实历史初始收藏）| `"manual"`（手动点击）| `"agent"`（对话中让 AI 加入）。
 
 ### 11. `POST /api/shelf`
-- 请求体：`{ "user_id": 1, "book_id": 101, "source": "manual" }`（`source` 默认 `"manual"`）
-- 响应 `200`（重复收藏幂等返回，不报 500）：
-```json
-{
-  "action": "added",
-  "user_id": 1,
-  "book_id": 101,
-  "title": "深入理解计算机系统（原书第2版）"
-}
-```
-> `action` 取值：`"added"` | `"already_exists"`。
+- 请求体：`{ "user_id": 1, "book_id": 42, "source": "manual" }`
+- 响应 `200`（幂等）：`{ "action": "added", "user_id": 1, "book_id": 42, "title": "Python编程：从入门到实践" }`（或 `"already_exists"`）
 
 ### 12. `DELETE /api/shelf/{book_id}`
 - Query：`user_id`（int，必填）。
-- 响应 `200`：
-```json
-{ "deleted": true, "user_id": 1, "book_id": 101 }
-```
+- 响应 `200`：`{ "deleted": true, "user_id": 1, "book_id": 42 }`
 
 ### 13. `GET /api/chat/history`
-- Query：`user_id`（int，必填）、`session_id`（可选；不传则返回该用户最近一次活跃会话的记录）。
-- 响应 `200`：
-```json
-{
-  "user_id": 1,
-  "session_id": "sess-user1-default",
-  "messages": [
-    {
-      "id": 1,
-      "role": "user",
-      "content": "最近想看点有意思的书",
-      "metadata": {},
-      "created_at": "2026-12-27 17:20:00"
-    },
-    {
-      "id": 2,
-      "role": "assistant",
-      "content": "为了更准确地帮你挑书，你现在更想看哪个方向？",
-      "metadata": {
-        "ask_user": { "question": "你目前更偏向哪种阅读体验？", "options": ["硬核科幻", "悬疑烧脑", "轻松治愈", "历史人文"] },
-        "recommended_books": [],
-        "shelf_updated": [],
-        "tool_trace": [{ "tool": "ask_user", "args": { "question": "你目前更偏向哪种阅读体验？" }, "summary": "需求较模糊，发起 4 选 1 追问" }],
-        "used_profile": true
-      },
-      "created_at": "2026-12-27 17:20:02"
-    }
-  ]
-}
-```
+- Query：`user_id`（int，必填）、`session_id`（可选）。
+- 响应 `200`：`{ "user_id": 1, "session_id": "sess-user1-default", "messages": [ /* {id, role, content, metadata, created_at} */ ] }`
 
 ### 14. `POST /api/chat`（核心接口）
 - **请求体**：
 ```json
 {
-  "user_id": 1,
-  "session_id": "sess-user1-default",
+  "user_id": 2,
+  "session_id": "sess-user2-default",
   "message": "把第二本加到我的书架",
   "use_profile": true,
   "history": [
-    { "role": "user", "content": "推荐两本硬科幻" },
-    { "role": "assistant", "content": "为你找到两本经典硬科幻：1.《三体》 2.《基地》" }
+    { "role": "user", "content": "推荐两本好看的推理小说" },
+    { "role": "assistant", "content": "为你找到两本高口碑推理：1.《嫌疑人X的献身》 2.《白夜行》" }
   ],
   "last_recommended_books": [
-    { "index": 1, "id": 204, "title": "三体" },
-    { "index": 2, "id": 205, "title": "基地" }
+    { "index": 1, "id": 310, "title": "嫌疑人X的献身" },
+    { "index": 2, "id": 318, "title": "白夜行" }
   ]
 }
 ```
-> **说明**：`history` 和 `last_recommended_books` 为可选字段；若前端未传，后端自动从 `chat_messages` 表加载最近 12 条消息及最近一次推荐的书籍列表（`recommended_books`），确保多轮对话与“把第二本加到书架”始终稳健。
-
-- **响应体结构（3 种典型场景示例）**：
-
-**场景 A：需求模糊 → 触发 `ask_user` 可点击选项卡片**
-```json
-{
-  "session_id": "sess-user1-default",
-  "reply": "想看点有意思的书没问题！我先确认一下你今天的心情和偏爱风格：",
-  "ask_user": {
-    "question": "你现在更想读哪一类？",
-    "options": ["脑洞大开的科幻", "紧张刺激的悬疑", "厚重耐读的历史", "轻松治愈的随笔"]
-  },
-  "recommended_books": [],
-  "shelf_updated": [],
-  "tool_trace": [
-    { "tool": "ask_user", "args": { "question": "你现在更想读哪一类？", "options": ["脑洞大开的科幻", "紧张刺激的悬疑", "厚重耐读的历史", "轻松治愈的随笔"] }, "summary": "发起偏好追问卡片" }
-  ],
-  "used_profile": true
-}
-```
-
-**场景 B：需求明确 → 检索并推荐书籍卡片（注意 `index` 从 1 开始编号）**
-```json
-{
-  "session_id": "sess-user1-default",
-  "reply": "结合你的口味，给你精选了这 3 本节奏紧凑又充满想象力的硬科幻：",
-  "ask_user": null,
-  "recommended_books": [
+- **3 种典型响应场景**：
+  - **场景 A（需求模糊 → `ask_user` 可点击选项卡片）**：
+    ```json
     {
-      "index": 1,
-      "id": 204,
-      "title": "三体",
-      "author": "刘慈欣",
-      "publisher": "重庆出版社",
-      "publish_year": 2008,
-      "rating": 9.4,
-      "rating_count": 28000,
-      "weighted_score": 9.3910,
-      "category": "科幻奇幻",
-      "tags": ["硬科幻", "宇宙文明", "黑暗森林"],
-      "summary": "地球文明向宇宙发出第一声啼鸣，开启人类与三体文明跨越百年的生死博弈。",
-      "cover_url": null,
-      "in_shelf": false,
-      "match_score": 0.9412,
-      "reason": "宏大宇宙观的代表作，兼具科学设定与史诗张力"
+      "session_id": "sess-user2-default",
+      "reply": "想看点有意思的书没问题！我先确认一下你此刻的偏好：",
+      "ask_user": { "question": "你现在更想读哪个方向？", "options": ["烧脑推理小说", "实用编程入门", "深度中国文学", "轻松绘本随笔"] },
+      "recommended_books": [],
+      "shelf_updated": [],
+      "tool_trace": [{ "tool": "ask_user", "args": { "question": "你现在更想读哪个方向？", "options": ["烧脑推理小说", "实用编程入门", "深度中国文学", "轻松绘本随笔"] }, "summary": "发起偏好追问卡片" }],
+      "used_profile": true
     }
-  ],
-  "shelf_updated": [],
-  "tool_trace": [
-    { "tool": "search_books", "args": { "query": "宏大 硬科幻", "category": "科幻奇幻", "top_k": 5 }, "summary": "混合检索命中 5 本候选书" },
-    { "tool": "get_book_detail", "args": { "book_id": 204 }, "summary": "读取《三体》详情核验匹配度" }
-  ],
-  "used_profile": true
-}
-```
-
-**场景 C：指令加书架 → “把第二本加到书架”**
-```json
-{
-  "session_id": "sess-user1-default",
-  "reply": "已经帮你把第 2 本《基地》加入书架啦！回到首页刷新后，推荐流也会同步参考这本书。",
-  "ask_user": null,
-  "recommended_books": [],
-  "shelf_updated": [
-    { "book_id": 205, "title": "基地", "action": "added" }
-  ],
-  "tool_trace": [
-    { "tool": "add_to_shelf", "args": { "book_id": 205 }, "summary": "已将《基地》加入用户书架 (added)" }
-  ],
-  "used_profile": true
-}
-```
+    ```
+  - **场景 B（需求明确 → 检索并推荐带 `index` 的 `BookCard[]`）**：
+    ```json
+    {
+      "session_id": "sess-user2-default",
+      "reply": "结合真实读者口碑，给你精选了这两本高分推理佳作：",
+      "ask_user": null,
+      "recommended_books": [
+        { "index": 1, "id": 310, "title": "嫌疑人X的献身", "author": "东野圭吾", "publisher": "南海出版公司", "publish_year": 2008, "isbn": "9787544241694", "rating": 4.5, "rating_count": 510, "weighted_score": 4.4760, "category": "推理", "summary": "天才数学家石神为了保护母女……", "cover_url": "/covers/310.jpg", "source_url": "https://neodb.social/book/example", "in_shelf": false, "match_score": 0.9310, "reason": "读者短评普遍称赞逻辑严密且情感震撼" }
+      ],
+      "shelf_updated": [],
+      "tool_trace": [
+        { "tool": "search_books", "args": { "query": "高口碑 推理小说", "category": "推理", "top_k": 5 }, "summary": "混合检索命中 5 本候选书" },
+        { "tool": "get_book_detail", "args": { "book_id": 310 }, "summary": "核验简介与 5 条高赞读者短评" }
+      ],
+      "used_profile": true
+    }
+    ```
+  - **场景 C（“把第二本加到书架” → `shelf_updated`）**：
+    ```json
+    {
+      "session_id": "sess-user2-default",
+      "reply": "已经帮你把第 2 本《白夜行》加入书架啦！回到首页刷新推荐流即可看到变化。",
+      "ask_user": null,
+      "recommended_books": [],
+      "shelf_updated": [{ "book_id": 318, "title": "白夜行", "action": "added" }],
+      "tool_trace": [{ "tool": "add_to_shelf", "args": { "book_id": 318 }, "summary": "已将《白夜行》加入用户书架 (added)" }],
+      "used_profile": true
+    }
+    ```
 
 ---
 
 ## 四、前端 Mock 切换指引（D 专用）
 
-D 在 `frontend/src/api/client.js` 中读取 `import.meta.env.VITE_USE_MOCK === 'true'`：
-- Mock 模式下直接返回与本文件 **100% 同构** 的 JSON 数据（至少覆盖以上 3 种 `/api/chat` 场景），实现零阻塞开发；
-- 联调时将 `.env.local` 中 `VITE_USE_MOCK=false`（或去掉该变量），请求自动经 Vite 代理转发至 `http://localhost:8000/api/...`，业务组件无需改一行代码。
+D 在 `frontend/src/api/client.js` 中通过 `import.meta.env.VITE_USE_MOCK === 'true'` 切换 Mock 与真实后端；Mock 数据必须 100% 遵循本文件 5 星制、26 类目、真实 `BookCard` / `BookReviewItem` 与 3 种 `/api/chat` 场景。

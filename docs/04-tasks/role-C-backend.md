@@ -1,7 +1,7 @@
-# Role C 任务书：后端接口与系统集成（兼组长）
+# Role C 任务书（v2.0）：后端接口与系统集成（兼组长）
 
 - **负责分支**：`feat/backend`（公共契约区由你统一维护）
-- **允许修改目录**：`backend/`，以及公共区 `AGENTS.md` / `docs/` / `shared/` / `requirements.txt` / `.gitignore` / `.env.example`（变更须通知全员）
+- **允许修改目录**：`backend/`，以及公共区 `AGENTS.md` / `README.md` / `docs/` / `shared/` / `requirements*.txt` / `.gitignore` / `.env.example`（变更须通知全员）
 - **严禁修改目录**：`data_pipeline/`、`agent/`、`frontend/`（仅通过 PR 审阅合并）
 - **必读前置契约**：[AGENTS.md](../../AGENTS.md)、[01-data-schema.md](../01-data-schema.md)、[02-api-contract.md](../02-api-contract.md)、[03-agent-and-algo-interface.md](../03-agent-and-algo-interface.md)
 
@@ -9,74 +9,64 @@
 
 ## 一、你的双重核心使命
 
-1. **作为组长**：在 Day 1 初始化 Git 仓库骨架（`.gitignore`、`.env.example`、`requirements.txt`、`shared/` 常量与 Pydantic 模型），托管文档、审阅 PR、把控契约不变形，并统筹 Day 1–4 联调。
-2. **作为后端开发**：用 FastAPI + SQLite3 实现 [02-api-contract.md](../02-api-contract.md) 定义的全部 **14 个 REST API**，把 **A 的 `BookSearchEngine`** 和 **B 的 `run_agent`** 无缝串接在一起，完成对话与书架的持久化闭环。
+1. **作为组长**：维护仓库契约与 `main` 分支稳定、向组员分发 `data/recommend/`（含 `covers/`）数据集、审阅 PR、统筹 Day 1–4 联调。
+2. **作为后端开发**：用 FastAPI + SQLite3 实现 [02-api-contract.md](../02-api-contract.md) 定义的全部 **14 个 REST API** 并**静态挂载 `/covers` 本地封面目录**，串接 **A 的 `BookSearchEngine`** 和 **B 的 `run_agent`**。
 
 ---
 
 ## 二、分步实施计划
 
-### Step 1（Day 1 上午）：仓库初始化与公共骨架
-- 创建 GitHub / Gitee 私有或公开仓库，提交：
-  - `AGENTS.md` 与 `docs/`（本套开发文档）
-  - `.gitignore`（完整模板见 [05-git-collaboration.md](../05-git-collaboration.md)）
-  - `.env.example`（严格按 [AGENTS.md](../../AGENTS.md)）
-  - `requirements.txt`（在线层依赖：`fastapi`, `uvicorn[standard]`, `pydantic>=2.0`, `openai>=1.40.0`, `numpy`, `python-dotenv`, `httpx`；**不要把 `pyspark` 放进主 `requirements.txt`**，可另注说明仅 A 按需安装）
-  - 空目录占位：`data_pipeline/`、`agent/`、`backend/`、`frontend/`、`shared/`、`data/raw/`（用 `.gitkeep`）
-- 通知全员拉取仓库、各自切出功能分支、复制 `.env.example` 为 `.env`。
-
-### Step 2：数据库层 `backend/db.py`
-- 使用内置 `sqlite3`，每次请求使用连接上下文管理器并启用：
-  - `conn.row_factory = sqlite3.Row`
-  - `PRAGMA foreign_keys = ON;`
-- 提供 `init_db(db_path)`：
-  - 幂等执行 [01-data-schema.md](../01-data-schema.md#三sqlite-数据库建表-ddldatalibrarydb) 中全部 6 张表的 `CREATE TABLE IF NOT EXISTS` 及索引；
-  - 幂等播种 3 个演示用户（`id=1 科幻硬核控`、`id=2 计算机学习者`、`id=3 人文历史读者`），若其 `user_shelf` 为空且 `books` 表有数据，按对应类目各补 5 本收藏并插入 2 条初始 `search_history`。
+### Step 1：数据库层 `backend/db.py`
+- 使用内置 `sqlite3`，启用 `row_factory = sqlite3.Row` 与 `PRAGMA foreign_keys = ON;`。
+- `init_db(db_path)`：
+  - 幂等执行 [01-data-schema.md](../01-data-schema.md#三sqlite-数据库建表-ddldatalibrarydb共-8-张表) 中全部 **8 张表**（`books`, `book_reviews`, `book_similarities`, `als_recommendations`, `users`, `user_shelf`, `search_history`, `chat_messages`）的 `CREATE TABLE IF NOT EXISTS` 与索引；
+  - 幂等播种 3 个真实历史映射演示用户（复用 `shared.constants.DEMO_USERS`：`#865 编程与投资读者`、`#1436 推理悬疑迷`、`#1262 中国文学读者`）。
+- 提供辅助转换函数 `format_cover_url(cover_path: str) -> str | None`：
+  - 例：`"covers/981.webp"` → `"/covers/981.webp"`（严禁按 `work_id` 拼接路径！）。
 - 封装干净的 CRUD 辅助函数：
-  - 用户列表 / get-or-create 用户
-  - 查书详情（自动解析 `tags` JSON 字符串为 `list[str]`）/ 查相似书 / 批量查 `in_shelf` 状态
-  - 书架增（幂等返回 `added` / `already_exists`）、删、查
+  - 用户列表 / get-or-create 用户（新用户 `dataset_user_id=None`）
+  - 查书详情 + 高赞短评 Top-5（`book_reviews ORDER BY vote_count DESC LIMIT 5`）+ ALS 相似书 Top-6（`book_similarities ORDER BY similarity DESC LIMIT 6`）
+  - 批量查 `in_shelf` 状态
+  - 书架增（幂等返回 `added` / `already_exists`）、删、查（含 `source`: `seed / manual / agent`）
   - 搜索历史记录与近期 N 条查询
-  - 用户画像构建 `build_user_profile(user_id)`（返回 `username`、`shelf_titles`、`top_tags`、`recent_queries`、`shelf_book_ids`）
-  - 对话历史读写（`chat_messages` 存 `metadata_json`，读取时反序列化为 `metadata`）
+  - 构建用户画像 `build_user_profile(user_id)`（返回 `dataset_user_id`, `username`, `shelf_book_ids`, `shelf_titles`, `top_categories`, `recent_queries`）
+  - 对话历史读写（`chat_messages`）
 
-### Step 3：FastAPI 应用与路由 `backend/main.py` + `backend/routers/`
-严格实现 [02-api-contract.md](../02-api-contract.md) 中全部 14 个接口：
+### Step 2：FastAPI 应用与路由 `backend/main.py` + `backend/routers/`
 - `backend/main.py`：
-  - 启动时（`lifespan`）调用 `load_dotenv()`、`init_db()`，初始化全局单例 `BookSearchEngine`（若 `data/library.db` 暂未就绪，记录清晰警告而不是崩溃）；
-  - 配置 CORS 中间件，允许 `CORS_ORIGINS`（默认 `http://localhost:5173,http://127.0.0.1:5173`）；
-  - 挂载 4 组路由及 `GET /api/health`。
+  - `lifespan` 启动时调用 `load_dotenv()`、`init_db()`，初始化全局单例 `BookSearchEngine`；
+  - 配置 CORS 中间件（允许 `CORS_ORIGINS`）；
+  - **挂载本地真实封面静态目录**：若 `COVERS_DIR` 目录存在，挂载 `app.mount("/covers", StaticFiles(directory=covers_dir), name="covers")`；不存在时打印醒目警告，不阻断服务启动；
+  - 挂载 4 组路由及 `GET /api/health`（包含 `book_count`, `vectors_loaded`, `vector_count`, `als_available`, `llm_model`, `embedding_model`）。
 - `backend/routers/users.py`：`GET /api/users`、`POST /api/users`。
 - `backend/routers/books.py`：
-  - **路由注册顺序铁律**：`categories` → `recommendations` → `rankings` → `analytics` → `search` → `{book_id}`！
-  - 所有返回 `BookCard` 的接口若传入了 `user_id`，统一批量填充 `in_shelf: bool`；
-  - `GET /api/books/search` 若同时传入非空 `q` 和 `user_id`，自动写入 `search_history`；
-  - `GET /api/books/analytics` 直接读取并原样返回 `SPARK_ANALYTICS_PATH` 指定的 JSON 文件（缺失时返回 `404` 并提示等待 A 生成）。
+  - **路由注册顺序铁律**：`categories` → `recommendations` → `rankings` → `analytics` → `search` → `{book_id}`；
+  - `GET /api/books/categories` 按书量降序返回全部 26 个类目；
+  - `GET /api/books/recommendations` 调用 `search_engine.recommend_for_user(user_id, dataset_user_id, shelf_book_ids, recent_queries, limit, exclude_ids)`；
+  - `GET /api/books/search` 同时有非空 `q` 和 `user_id` 时写入 `search_history`，`min_rating` 范围校验 `0.0 ~ 5.0`；
+  - `GET /api/books/analytics` 原样返回 `data/spark_analytics.json`（缺失返回 `404` 提示先运行 A 的离线脚本）；
+  - `GET /api/books/{book_id}` 返回 `{"book": ..., "reviews": [...], "similar_books": [...]}`。
 - `backend/routers/shelf.py`：`GET /api/shelf`、`POST /api/shelf`、`DELETE /api/shelf/{book_id}`。
 - `backend/routers/chat.py`：
-  - `GET /api/chat/history`：若未传 `session_id`，返回该用户最近一次会话；无历史则返回空数组与默认 `session_id`（如 `f"sess-user{user_id}-default"`）。
+  - `GET /api/chat/history`；
   - `POST /api/chat`：
-    1. 校验用户存在；
-    2. 若 `req.use_profile=True`，调用 `build_user_profile(user_id)`；否则 `user_profile=None`；
-    3. 若 `req.history` 为空，自动从 `chat_messages` 读取最近 12 条消息；
-    4. 若 `req.last_recommended_books` 为空，自动从该会话最近一条含非空 `recommended_books` 的 assistant 消息 `metadata_json` 中提取 `[{index, id, title}]`；
-    5. 构造 `db_callbacks = {"get_book_detail": ..., "add_to_shelf": ...}`（注意把 `source="agent"` 传入）；
-    6. 调用 B 的 `run_agent(...)`；
-    7. 若 `result["recommended_books"]` 非空，为每本书补充当前用户的最新 `in_shelf` 状态；
-    8. 将本轮 `user` 消息与 `assistant` 消息（连同完整 `metadata_json`）写入 `chat_messages`；
-    9. 返回完整响应 JSON。
+    1. 若 `use_profile=True` 查 `build_user_profile(user_id)`，否则 `None`；
+    2. `history` 为空时从 `chat_messages` 自动读取最近 12 条；
+    3. `last_recommended_books` 为空时从该会话最近一条含 `recommended_books` 的 assistant 消息自动提取 `[{index, id, title}]`；
+    4. 构造 `db_callbacks = {"get_book_detail": ..., "add_to_shelf": ...}`（`get_book_detail` 内含 Top-5 高赞短评供 Agent 核验口碑，`add_to_shelf` 强制传 `source="agent"`）；
+    5. 调 `run_agent(...)`，补充 `in_shelf` 最新状态，持久化本轮 user/assistant 消息并返回 JSON。
 
-### Step 4：模块未就绪时的平滑开发（Day 1）
-在 A 的 `recommender.py` 或 B 的 `agent/engine.py` 尚未合并进 `main` 之前，C 可在 `backend/` 内写极轻量的临时 fallback 导入（`try: from agent.engine import run_agent except ImportError:` 返回桩数据），确保 FastAPI 服务和 `/docs` 第一天就能跑起来并供 D 联调。
+### Step 3：模块未合入时的平滑开发
+- 对 `BookSearchEngine` 与 `run_agent` 使用轻量 `try/except ImportError` fallback 桩，保证 A/B PR 合并前 FastAPI 就能正常启动供 D 联调。
 
 ---
 
 ## 三、自测与验收清单
 
-- [ ] 启动命令 `uvicorn backend.main:app --reload --port 8000` 零报错，打开 `http://localhost:8000/docs` 可见全部 14 个接口且无重复/遮蔽路由。
-- [ ] `GET /api/health` 正确返回书库数量、`vectors_loaded` 状态及 `deepseek-flash` / `BAAI/bge-large-zh-v1.5`。
-- [ ] `POST /api/users` 连续两次传相同昵称能幂等返回同一用户（`created` 先 `true` 后 `false`）。
-- [ ] `GET /api/books/recommendations?user_id=1&exclude_ids=...` 能正常过滤已推荐书并实现“换一批”。
-- [ ] 完整跑通“前端/Swagger 调 `POST /api/chat` 推荐书 → 再说‘把第二本加到书架’ → 查 `GET /api/shelf` 确认 `source='agent'` 入库 → 刷新 `GET /api/books/recommendations` 确认书架影响推荐变化”。
-- [ ] 确认 `GET /api/books/analytics` 返回真实 PySpark 聚合 JSON，且整个后端进程零 `pyspark` 依赖。
-- [ ] PR 合并前已核对：没有组员误提交 `.env`、`data/raw/` 大文件或跨目录篡改代码。
+- [ ] `uvicorn backend.main:app --reload --port 8000` 零报错，`http://localhost:8000/docs` 显示全部 14 个接口且路由无遮蔽。
+- [ ] 访问 `http://localhost:8000/covers/1.jpg` 与 `http://localhost:8000/covers/981.webp` 均直接返回 `200` 图片响应。
+- [ ] `GET /api/health` 正确显示 `book_count: 2025`、`vectors_loaded: true`、`als_available: true`。
+- [ ] `GET /api/books/1` 同时返回完整 `book`、`reviews`（真实短评）与 `similar_books`（ALS Top-6 相似书）。
+- [ ] `GET /api/books/recommendations?user_id=1` 返回 `strategy: "als_vector_hybrid"` 且传 `exclude_ids` 能实现“换一批”。
+- [ ] 完整走通 `POST /api/chat` 推荐 → “把第二本加到书架” → `GET /api/shelf` 验证 `source='agent'` 入库。
+- [ ] 确认在线后端零 `pyspark` 依赖、无 `.env` / `data/recommend/` 误提交进 Git。
