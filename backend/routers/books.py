@@ -169,7 +169,7 @@ def search_books_endpoint(
     shelf_set = db.get_user_shelf_book_id_set(user_id, db_path=db_path) if user_id is not None else None
     engine = request.app.state.search_engine
     vectors_loaded = bool(getattr(engine, "vectors_loaded", False))
-    mode_used = "hybrid" if (mode == "hybrid" and vectors_loaded and clean_q) else "keyword"
+    fallback_mode = "hybrid" if (mode == "hybrid" and vectors_loaded and clean_q) else "keyword"
 
     raw_books = engine.search_books(
         query=clean_q,
@@ -178,6 +178,8 @@ def search_books_endpoint(
         top_k=limit,
         mode=mode,
     )
+    reported_mode = getattr(engine, "mode_used", None)
+    mode_used = reported_mode if reported_mode in ("hybrid", "keyword") else fallback_mode
     books = [_normalize_book_card(b, shelf_set=shelf_set) for b in raw_books]
     return {
         "query": clean_q,
