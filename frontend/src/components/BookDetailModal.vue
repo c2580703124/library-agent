@@ -26,7 +26,11 @@ const adding = ref(false)
 const copied = ref(false)
 const reviewsExpanded = ref(false)
 const panelRef = ref(null)
+const bookTopics = ref(null)
 let lastFocused = null
+let topicsData = null
+let topicsPromise = null
+let topicsTitleIndex = null
 
 const visible = computed(() => store.detailBookId !== null)
 const book = computed(() => detail.value?.book || null)
@@ -35,6 +39,49 @@ const visibleReviews = computed(() => (reviewsExpanded.value ? reviews.value : r
 const similar = computed(() => detail.value?.similar_books || [])
 const theme = computed(() => categoryTheme(book.value?.category))
 const inShelf = computed(() => (book.value ? store.shelfIds.includes(Number(book.value.id)) : false))
+
+// 详情标签行：二级标准主题 + 三级细标签，直接空格跟在主类目后面
+const topicsText = computed(() => {
+  const t = bookTopics.value
+  if (!t) return ''
+  const merged = [...new Set([...(t.s || []), ...(t.t || [])].filter(Boolean))]
+  return merged.join(' ')
+})
+
+function findTopics(data, b) {
+  if (!data || !b) return null
+  const direct = data[String(b.id)]
+  if (direct && (!direct.title || direct.title === b.title)) return direct
+  // Mock 模式 / 少量 id 口径差异：按书名兜底匹配
+  if (!topicsTitleIndex) {
+    topicsTitleIndex = new Map()
+    for (const [key, entry] of Object.entries(data)) {
+      if (entry?.title && !topicsTitleIndex.has(entry.title)) topicsTitleIndex.set(entry.title, key)
+    }
+  }
+  const key = topicsTitleIndex.get(b.title)
+  return key ? data[key] : null
+}
+
+async function loadBookTopics(b) {
+  bookTopics.value = null
+  if (!b) return
+  try {
+    if (!topicsPromise) {
+      // 标签快照较大（约 318KB），按需加载：只在第一次打开详情弹层时拉取独立 chunk
+      topicsPromise = import('@/data/bookTopics.json').then((m) => (topicsData = m.default || m))
+    }
+    const data = topicsData || (await topicsPromise)
+    if (!book.value || Number(book.value.id) !== Number(b.id)) return
+    bookTopics.value = findTopics(data, b)
+  } catch {
+    bookTopics.value = null
+  }
+}
+
+watch(book, (b) => {
+  loadBookTopics(b)
+})
 
 async function load(id) {
   loading.value = true
@@ -243,6 +290,7 @@ onBeforeUnmount(() => {
                       <span class="h-1.5 w-1.5 rounded-full" :style="{ backgroundColor: theme.from }" />
                       {{ book.category }}
                     </span>
+                    <span v-if="topicsText" class="text-caption leading-relaxed text-ink-faint">{{ topicsText }}</span>
                     <span
                       v-if="inShelf"
                       class="inline-flex items-center gap-1 rounded-full bg-brand-700 px-2.5 py-0.5 text-caption font-semibold text-white"

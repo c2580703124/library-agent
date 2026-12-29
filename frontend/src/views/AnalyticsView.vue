@@ -208,7 +208,7 @@ const tools = [
         <CollapsibleSection
           title="类目分布"
           :badge="`${data.category_distribution.length} 个主类目`"
-          subtitle="书量 + 该类平均星级（按书量降序；26 类为官方主类目）"
+          subtitle="书量 + 该类平均星级（按书量降序；26 个契约主类目中，影视音乐为非图书专属，纯图书实际 25 类）"
           :icon="Layers"
           :default-open="true"
         >
