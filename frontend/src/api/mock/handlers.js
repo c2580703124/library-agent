@@ -391,19 +391,19 @@ const mockApi = {
       let reason
       if (strategy === 'als_vector_hybrid') {
         score = 0.45 * alsScore + 0.35 * vecScore + 0.12 * catScore + 0.08 * base + jitter
-        if (catScore >= 0.86) reason = `PySpark ALS 预测你可能会给 ${(4.1 + 0.6 * base).toFixed(1)}★，匹配你常读类目「${book.category}」`
-        else if (catScore > 0) reason = `与你收藏的「${topCats[0]}」类书单高度相关`
-        else reason = `ALS 协同过滤根据与你相似的读者口味推荐`
+        if (catScore >= 0.86) reason = `你常读「${book.category}」类的书，这本口碑也很稳`
+        else if (catScore > 0) reason = '和你的书架口味很接近'
+        else reason = '很多口味相近的读者都喜欢'
       } else if (strategy === 'vector_category') {
         score = 0.68 * vecScore + 0.20 * catScore + 0.12 * base + jitter
-        reason = catScore > 0 ? `匹配你常读类目「${book.category}」` : '与你近期搜索词向量相近'
+        reason = catScore > 0 ? `你常读「${book.category}」类的书` : '和你最近搜索的方向很接近'
       } else if (strategy === 'als_only') {
         score = 0.60 * alsScore + 0.25 * catScore + 0.15 * base + jitter
-        reason = `ALS 协同过滤在线推荐（评分 ${book.weighted_score.toFixed(2)}）`
+        reason = '和你口味相近的读者也读过它'
       } else {
         // 冷启动：严格按加权分降序，不做扰动
         score = base
-        reason = `冷启动热门：全馆加权评分 ${book.weighted_score.toFixed(2)}★`
+        reason = '馆藏里口碑不错的一本'
       }
       return toCard(book, { match_score: Number(Math.max(0.01, Math.min(0.99, score)).toFixed(4)), reason, in_shelf: false })
     })
@@ -697,7 +697,7 @@ const mockApi = {
         : []
       const reply = book
         ? action === 'added'
-          ? `已经帮你把《${book.title}》加入书架啦！回到首页刷新推荐流，就能看到基于新书架重新融合的推荐。`
+          ? `已经帮你把《${book.title}》加入书架啦！回到首页看看，推荐会跟着更新。`
           : `《${book.title}》已经在你的书架里啦，不用重复添加～`
         : '这本书暂时不在馆藏里，换个书名试试？'
       pushMessage('assistant', reply, {

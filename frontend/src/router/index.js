@@ -11,7 +11,7 @@ const routes = [
     path: '/rankings',
     name: 'rankings',
     component: () => import('@/views/RankingsView.vue'),
-    meta: { title: '榜单与 Spark 分析' },
+    meta: { title: '榜单' },
   },
   {
     path: '/search',
@@ -29,7 +29,7 @@ const routes = [
     path: '/chat',
     name: 'chat',
     component: () => import('@/views/ChatView.vue'),
-    meta: { title: 'AI 导读舱' },
+    meta: { title: 'AI 导读' },
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
