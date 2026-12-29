@@ -14,6 +14,7 @@ import {
   Menu,
   X,
   Loader2,
+  Database,
 } from 'lucide-vue-next'
 import { store, currentUser, switchUser, createAndSwitchUser, showToast } from '@/store/app'
 import { cleanPersona } from '@/utils/format'
@@ -28,6 +29,9 @@ const navItems = [
   { to: '/search', label: '智能搜索', icon: Search },
   { to: '/shelf', label: '我的书架', icon: Bookmark, showCount: true },
 ]
+
+// 低干扰的答辩演示入口：不混入普通读者导航，单独分组放在侧栏底部
+const demoItems = [{ to: '/analytics', label: '数据与算法', icon: Database }]
 
 const me = computed(() => currentUser())
 const personaLine = computed(() => cleanPersona(me.value?.persona) || '爱读书的读者')
@@ -218,6 +222,28 @@ watch(
           </RouterLink>
         </nav>
 
+        <!-- 答辩演示入口（移动端） -->
+        <div class="mt-4 border-t border-ink/10 pt-3">
+          <p class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-ghost">答辩演示</p>
+          <RouterLink
+            v-for="item in demoItems"
+            :key="`md-${item.to}`"
+            :to="item.to"
+            :aria-current="isActive(item) ? 'page' : undefined"
+            class="relative flex items-center gap-2.5 rounded-xl py-2 pl-4 pr-3 text-[12.5px] font-medium transition duration-150 ease-smooth"
+            :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-faint hover:bg-white/60 hover:text-ink'"
+            @click="closeAll"
+          >
+            <span
+              v-if="isActive(item)"
+              class="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-700"
+            />
+            <component :is="item.icon" class="h-4 w-4" :class="isActive(item) ? 'text-brand-700' : 'text-ink-faint'" />
+            <span>{{ item.label }}</span>
+            <span class="ml-auto rounded-full bg-ink/5 px-1.5 py-0.5 text-[9.5px] font-medium text-ink-faint">演示</span>
+          </RouterLink>
+        </div>
+
         <div class="mt-5 border-t border-ink/10 pt-3">
           <p class="px-2 pb-1.5 text-micro font-semibold tracking-wider text-ink-faint">切换账号</p>
           <div class="space-y-0.5">
@@ -305,6 +331,27 @@ watch(
         </span>
       </RouterLink>
     </nav>
+
+    <!-- 答辩演示入口：低干扰分组，不占普通读者主导航 -->
+    <div class="mt-4 border-t border-ink/10 pt-3">
+      <p class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-ghost">答辩演示</p>
+      <RouterLink
+        v-for="item in demoItems"
+        :key="item.to"
+        :to="item.to"
+        :aria-current="isActive(item) ? 'page' : undefined"
+        class="group relative flex items-center gap-2.5 rounded-xl py-2 pl-4 pr-3 text-[12.5px] font-medium transition duration-150 ease-smooth"
+        :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-faint hover:bg-white/60 hover:text-ink'"
+      >
+        <span
+          v-if="isActive(item)"
+          class="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-700"
+        />
+        <component :is="item.icon" class="h-4 w-4" :class="isActive(item) ? 'text-brand-700' : 'text-ink-faint group-hover:text-ink-soft'" />
+        <span>{{ item.label }}</span>
+        <span class="ml-auto rounded-full bg-ink/5 px-1.5 py-0.5 text-[9.5px] font-medium text-ink-faint">演示</span>
+      </RouterLink>
+    </div>
 
     <div class="flex-1" />
 
