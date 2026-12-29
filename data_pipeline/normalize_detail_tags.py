@@ -1,4 +1,4 @@
-"""Unify fragmented detail tags with cached BGE embeddings and cosine clustering."""
+"""Apply reviewed synonyms offline. Optionally audit BGE suggestions without applying them."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 from . import embedding as emb
 from .catalog import ROOT, database_path, load_catalog
-from .detail_tags import DetailTagIndex, TAG_FILE, normalize_tag
+from .detail_tags import DetailTagIndex, TAG_FILE, canonical_tag, normalize_tag
 
 CACHE_PATH = ROOT / "data/intermediate/v2/detail_tag_vectors.npz"
 RAW_BACKUP_PATH = ROOT / "data/intermediate/v2/book_detail_tags_raw.json"
@@ -128,34 +128,22 @@ def cluster_tags(
     return assigned, clusters
 
 
-def rewrite_book_tags(
-    raw_tags: dict[str, list[str]],
-    mapping: dict[str, str],
-) -> dict[str, list[str]]:
+def rewrite_book_tags(raw_tags: dict[str, list[str]]) -> dict[str, list[str]]:
     """Map book tags to canonical names while preserving 3..5 unique normalized tags per book."""
     result: dict[str, list[str]] = {}
+    displays = {normalize_tag(t): canonical_tag(t) for t in collect_unique_tags(raw_tags)[0]}
     for work_id, book_tags in raw_tags.items():
-        display_map = {normalize_tag(tag): tag.strip() for tag in book_tags}
         updated: list[str] = []
         seen_norm: set[str] = set()
         for tag in book_tags:
-            src_display = display_map[normalize_tag(tag)]
-            canonical = mapping.get(src_display, src_display)
+            canonical = displays[normalize_tag(tag)]
             key = normalize_tag(canonical)
             if len(key) >= 2 and key not in seen_norm:
                 updated.append(canonical)
                 seen_norm.add(key)
-        # Preserve DetailTagIndex's 3-tag minimum if deduplication collapsed two tags into one.
         if len(updated) < 3:
-            for tag in book_tags:
-                clean = tag.strip()
-                key = normalize_tag(clean)
-                if len(key) >= 2 and key not in seen_norm:
-                    updated.append(clean)
-                    seen_norm.add(key)
-                if len(updated) >= 3:
-                    break
-        result[work_id] = updated[:5]
+            raise ValueError(f"Book {work_id} has fewer than three distinct tags after review")
+        result[work_id] = updated
     return result
 
 
@@ -196,48 +184,58 @@ def main() -> None:
     parser.add_argument("--threshold", type=float, default=0.76)
     parser.add_argument("--min-center-count", type=int, default=1)
     parser.add_argument("--embed-only", action="store_true")
-    parser.add_argument("--apply", action="store_true", help="Backup raw file and write normalized tags to --input")
+    parser.add_argument("--review", action="store_true", help="Report all BGE proposals for manual review")
+    parser.add_argument("--apply", action="store_true", help="Write normalized tags to --input")
     args = parser.parse_args()
 
     books, _ = load_catalog()
-    source_path = args.source_raw if args.source_raw.is_file() else args.input
+    if not args.source_raw.is_file():
+        parser.error("Missing raw labels. Export the archived DeepSeek labels with export_detail_tags --output "
+                     "data/intermediate/v2/book_detail_tags_raw.json first.")
+    source_path = args.source_raw.resolve()
+    destinations = [args.output, args.report, args.cache, args.input if args.apply else None]
+    if any(path and path.resolve() == source_path for path in destinations):
+        parser.error("Keep the original labels separate from the normalized output")
+    DetailTagIndex(source_path, books)
     payload = json.loads(source_path.read_text(encoding="utf8"))
     raw_tags = payload["tags"]
     model = payload["model"]
 
     tags, counts = collect_unique_tags(raw_tags)
     print(f"Loaded {len(raw_tags)} books, {len(tags)} unique tags from {source_path}", flush=True)
-    vectors = embed_tags(tags, args.cache)
-    if args.embed_only:
-        print(f"CACHE_READY path={args.cache} shape={vectors.shape}", flush=True)
-        return
+    suggestions = []
+    if args.review or args.embed_only:
+        vectors = embed_tags(tags, args.cache)
+        if args.embed_only:
+            print(f"CACHE_READY path={args.cache} shape={vectors.shape}", flush=True)
+            return
+        mapping, _ = cluster_tags(tags, vectors, counts, args.threshold, args.min_center_count)
+        for original, suggested in mapping.items():
+            if original == suggested:
+                continue
+            canonical = canonical_tag(original)
+            suggestions.append(dict(original=original, proposed=suggested, applied=canonical,
+                                    accepted=canonical == suggested, books=counts[original]))
 
-    mapping, clusters = cluster_tags(
-        tags, vectors, counts, threshold=args.threshold, min_center_count=args.min_center_count
-    )
-    normalized_tags = rewrite_book_tags(raw_tags, mapping)
+    normalized_tags = rewrite_book_tags(raw_tags)
     before = summarize_tags(raw_tags)
     after = summarize_tags(normalized_tags)
-    merged_clusters = [
-        {"canonical": center, "members": members, "merged_count": len(members) - 1}
-        for center, members in clusters.items()
-        if len(members) > 1
-    ]
-    merged_clusters.sort(key=lambda item: (-item["merged_count"], -counts[item["canonical"]]))
-
     report = {
-        "source": str(source_path),
-        "threshold": args.threshold,
-        "min_center_count": args.min_center_count,
+        "source": source_path.name,
+        "policy": "reviewed_aliases_only",
+        "applied_aliases": {tag: canonical_tag(tag) for tag in tags if tag != canonical_tag(tag)},
+        "changed_books": sum(raw_tags[i] != row for i, row in normalized_tags.items()),
         "before": before,
         "after": after,
-        "sample_merges": merged_clusters[:30],
     }
+    if args.review:
+        report.update(review_threshold=args.threshold, min_center_count=args.min_center_count,
+                      proposals=suggestions)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
 
     print(
-        f"NORMALIZE_OK threshold={args.threshold} min_center={args.min_center_count} "
+        f"NORMALIZE_OK reviewed_aliases={len(report['applied_aliases'])} proposals={len(suggestions)} "
         f"unique: {before['unique_tags']} -> {after['unique_tags']} | "
         f"once: {before['appear_once']} ({before['appear_once_ratio']:.1%}) -> "
         f"{after['appear_once']} ({after['appear_once_ratio']:.1%})",
@@ -248,10 +246,6 @@ def main() -> None:
         write_tag_file(args.output, model, normalized_tags, books)
         print(f"WROTE candidate={args.output}", flush=True)
     if args.apply:
-        if not args.source_raw.is_file():
-            args.source_raw.parent.mkdir(parents=True, exist_ok=True)
-            args.source_raw.write_bytes(args.input.read_bytes())
-            print(f"BACKUP raw={args.source_raw}", flush=True)
         write_tag_file(args.input, model, normalized_tags, books)
         print(f"APPLIED output={args.input}", flush=True)
 

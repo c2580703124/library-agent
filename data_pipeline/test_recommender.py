@@ -17,6 +17,8 @@ from shared.schemas import BookCard
 
 from . import embedding as emb
 from .catalog import ROOT
+from .detail_tags import TAG_ALIASES, DetailTagIndex, canonical_tag, normalize_tag, phrase_matches
+from .standard_topics import RULES, match_topics
 from .recommender import BookSearchEngine
 
 
@@ -148,7 +150,8 @@ class EngineTests(unittest.TestCase):
         self.assertIn("硬科幻", index.by_book[seed["id"]])
         scores = index.scores([seed["id"]], ["硬科幻"])
         for work_id in (333, 334):
-            self.assertEqual(scores[work_id], (1., "硬科幻"))
+            self.assertEqual(scores[work_id][1], "硬科幻")
+            self.assertGreater(scores[work_id][0], scores[1413][0])
         nautical = next(b for b in engine.search_books("海底两万里", mode="keyword")
                         if b["title"] == "海底两万里")
         self.assertGreater(scores[nautical["id"]][0], 0.)
@@ -157,6 +160,81 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["profile_summary"]["top_categories"], ["中国文学"])
         self.assertTrue(all("tags" not in b and b["id"] != seed["id"] for b in result["books"]))
         self.assertTrue(any("硬科幻" in b["reason"] for b in result["books"]))
+
+    def test_tag_aliases_preserve_distinct_concepts(self):
+        index = self.engine._detail_tags
+        for left, right in [
+            ("硬科幻", "软科幻"), ("本格推理", "变格推理"), ("C++", "C语言"),
+            ("微观经济", "宏观经济"), ("一战背景", "二战背景"), ("友情", "亲情"),
+            ("西方哲学", "东方哲学"), ("无监督学习", "监督学习"),
+            ("非理性决策", "理性决策"), ("现代主义", "现实主义"),
+        ]:
+            a, b = (normalize_tag(canonical_tag(t)) for t in (left, right))
+            self.assertNotEqual(a, b)
+            self.assertTrue(index.by_tag.get(a), a)
+            self.assertTrue(index.by_tag.get(b), b)
+        self.assertTrue(all(3 <= len(tags) <= 5 for tags in index.by_book.values()))
+        for alias, target in TAG_ALIASES.items():
+            self.assertEqual(canonical_tag(alias), target)
+            self.assertEqual(canonical_tag(target), target)
+        self.assertEqual(index.scores([], ["校园青春"]), index.scores([], ["青春校园"]))
+        for label in ("无监督学习", "非理性决策", "反乌托邦"):
+            self.assertFalse(phrase_matches(label[1:], label))
+            self.assertTrue(phrase_matches(label, label))
+        self.assertNotIn(958, index.scores([], ["非理性决策"]))
+
+    def test_topic_fallback_respects_subgenres(self):
+        index = self.engine._detail_tags
+        self.assertIn("软科幻", index.by_book[1125])
+        self.assertNotIn("硬科幻", index.by_book[1125])
+        for shelf, queries in [([332], []), ([], ["硬科幻"]), ([332], ["硬科幻"])]:
+            scores = index.scores(shelf, queries)
+            self.assertNotIn(1125, scores)
+            self.assertEqual(scores[333][1], "硬科幻")
+            self.assertGreater(scores[333][0], scores[1413][0])
+            self.assertGreater(scores[1413][0], 0)
+        self.assertNotIn(332, index.scores([1125], ["软科幻"]))
+        self.assertTrue({1125, 332} <= index.scores([], ["科幻"]).keys())
+        self.assertNotIn(442, index.scores([], ["本格推理"]))
+
+    def test_standard_topic_coverage_and_separation(self):
+        index = self.engine._detail_tags
+        self.assertEqual(set(index.standard), set(self.engine._books))
+        self.assertTrue(all(index.standard.values()))
+        self.assertEqual(set(index.by_standard), set(RULES))
+        self.assertTrue(all(len(ids) > 1 for ids in index.by_standard.values()))
+        self.assertEqual(set(index.standard[332]), {"科幻小说", "宇宙探索", "未来科技"})
+        self.assertNotIn("科幻小说", index.standard[1399])
+        self.assertNotIn("宇宙探索", index.standard[538])
+        self.assertNotIn("战争与和平", index.standard[334])
+        self.assertNotIn("Java开发", match_topics("javascript"))
+        self.assertIn("Web前端", match_topics("javascript"))
+        self.assertNotIn(1125, index.scores([], ["硬科幻"]))
+        self.assertNotIn(445, index.scores([], ["反乌托邦"]))
+        self.assertNotIn(1854, index.scores([], ["东方哲学"]))
+        self.assertIn(742, index.scores([332], ["硬科幻"]))
+        self.assertNotIn(742, index.legacy_scores([332], ["硬科幻"]))
+
+    def test_multiple_signals_score_more_and_duplicates_do_not_vote(self):
+        raw = {"1": ["硬科幻", "外星文明", "未来科技"],
+               "2": ["硬科幻", "宇宙文明", "面壁计划"],
+               "3": ["硬科幻", "外星文明", "面壁计划"],
+               "4": ["硬科幻", "人物刻画", "面壁计划"],
+               "5": ["校园生活", "初恋", "青春成长"]}
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "tags.json"
+            path.write_text(json.dumps({"model": "deepseek-flash", "tags": raw}), encoding="utf8")
+            index = DetailTagIndex(path, range(1, 6))
+        shelf = index.scores([1], [])
+        self.assertGreater(shelf[3][0], shelf[2][0])  # additional fine label, same topics
+        self.assertGreater(shelf[2][0], shelf[4][0])  # additional topic, same fine overlap
+        self.assertNotIn(5, shelf)
+        query = index.scores([], ["外星文明", "硬科幻"])
+        self.assertGreater(query[3][0], query[2][0])
+        both = index.scores([1, 1], ["硬科幻", "外星文明", "硬科幻"])
+        self.assertAlmostEqual(both[3][0], .75 * shelf[3][0] + .25 * query[3][0])
+        self.assertTrue(all(0 < value <= 1 for value, label in both.values()))
+        self.assertEqual(index.scores([], []), {})
 
     def test_new_user_als_fold_in_uses_only_the_shelf(self):
         engine = self.engine
