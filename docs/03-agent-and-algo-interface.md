@@ -91,6 +91,12 @@ def recommend_for_user(
    - 仅类目/历史：`0.65 * cat_score + 0.35 * (weighted_score / 5.0)`（`strategy="category_keyword"`）
 5. 为每本推荐书生成可解释 `reason`（如 `"ALS 预测你可能会给 4.5★"`、`"与你收藏的《白夜行》主题相近"`、`"匹配你常读类目「编程」"`）。
 
+#### v2.1 内部推荐算法增强（签名与返回契约 100% 不变）
+在不改变 `recommend_for_user(...)` 入参、`strategy` 枚举、`profile_summary` 及 `BookCard` 字段的前提下，`BookSearchEngine` 自动按同目录旁路文件启用增强逻辑：
+- **协同路（`recommend_candidates.npz`）**：存在时融合隐式 ALS（20%）与共同阅读（80%）；对无离线历史的新账号，若已有收藏书架则固定已训练图书隐向量，通过纯 NumPy **fold-in** 实时拟合临时用户向量生成 Top-96 候选（`profile_summary.has_als_profile` 仍保持 `false`，准确反映是否关联了离线历史画像）。
+- **偏好路（`book_detail_tags.json`）**：存在时将原类目偏好权重按**一级主类目（26 类）+ 二级标准主题（106 主题，由 `standard_topics.py` 规则映射）+ 三级细标签**综合计分（含宽泛主题平滑降权 `sqrt(50 / (50 + 覆盖图书数))`、饱和函数 `1 - exp(-总票分)` 与硬/软科幻等冲突组隔离），可解释 `reason` 同步细化（如 `"匹配你的主题偏好「xxx」"`、`"ALS 根据你收藏的图书推荐"`、`"与你有相似阅读记录的读者也常读"`）。
+- **平滑降级**：若同目录缺少旁路文件，自动回退至上述 v2.0 显式 ALS + 主类目偏好逻辑；在线模块严禁 `import pyspark`。
+
 ### 方法 3：`get_rankings`
 ```python
 def get_rankings(

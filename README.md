@@ -3,9 +3,9 @@
 4 人实训小组协作项目：采用 **「离线大数据与协同过滤（PySpark MLlib ALS） + 在线智能导读与融合推荐（FastAPI + NumPy + DeepSeek + Vue 3）」** 双层架构。
 
 - **数据源（`recommend` 主题与作品去重版）**：2,025 本纯图书（已筛选 `item_type = 'book'`）、122,540 条评分（含 `train / test` 切分，1~5 星制）、5,000 位真实用户、6,661 条真实读者短评、2,222 张本地真实封面图（约 50 MB，数据来自 **NeoDB API**）。
-- **离线层（仅 Role A 运行）**：PySpark MLlib ALS 协同过滤训练与离线评估（RMSE / MAE）、贝叶斯加权星级、ALS 物品隐向量 Top-6 相似书、演示用户 ALS 离线推荐、硅基流动 `BAAI/bge-large-zh-v1.5` 批量向量化（~8.3 MB）。
-- **在线层（零 Java/Spark 依赖）**：FastAPI + SQLite3 + `/covers` 静态封面 + NumPy 毫秒级余弦检索 + ALS/向量/类目三路融合推荐 + DeepSeek `deepseek-flash` 原生 Tool Calling 导读 Agent（支持 `use_profile` 隐私开关、`ask_user` 可点击追问卡片、`add_to_shelf` “把第二本加到书架”、读取真实读者短评）。
-- **前端界面**：Vue 3 + Vite + Tailwind CSS，真实图书封面（缺图优雅降级为精装书封样式）、真实演示用户一键切换、个性化推荐换一批、PySpark ALS 指标与馆藏分析看板、AI 导读舱。
+- **离线层（仅 Role A 运行）**：PySpark MLlib ALS 协同过滤训练与离线评估（RMSE / MAE）、贝叶斯加权星级、ALS 物品隐向量 Top-6 相似书、演示用户 ALS 离线推荐、硅基流动 `BAAI/bge-large-zh-v1.5` 批量向量化（~8.3 MB），以及 v2.1 旁路增强（隐式 ALS + 共同阅读候选 `recommend_candidates.npz` 与 106 标准主题三级归一化标签 `book_detail_tags.json`）。
+- **在线层（零 Java/Spark 依赖）**：FastAPI + SQLite3 + `/covers` 静态封面 + NumPy 毫秒级余弦检索 + `BookSearchEngine` 融合推荐（支持新用户纯 NumPy fold-in + 三级标签偏好）+ DeepSeek `deepseek-flash` 原生 Tool Calling 导读 Agent（支持 `use_profile` 隐私开关、`ask_user` 可点击追问卡片、`add_to_shelf` “把第二本加到书架”、读取真实读者短评）。
+- **前端界面**：Vue 3 + Vite + Tailwind CSS，读者视角左侧栏改版（`AppSidebar.vue`、26 类目弹出筛选 `CategoryPicker.vue`、Top 3 领奖台榜单、网格/层板双视图书架、直铺式 AI 导读），并附低调答辩演示入口（`/analytics` PySpark/ALS 评估看板 + 对话内可折叠「查看思考过程」`ToolTrace.vue`），真实图书封面（缺图优雅降级为精装书封样式）。
 
 ---
 
@@ -42,6 +42,7 @@ pip install -r requirements-spark.txt
 ```bash
 cd frontend
 npm install
+cp .env.example .env   # 联调真实后端时请将 VITE_USE_MOCK 改为 false（未设置时默认为 true）并重启 npm run dev
 npm run dev
 ```
 访问 `http://localhost:5173`（Vite 自动将 `/api` 和 `/covers` 代理至 `http://localhost:8000`）。
@@ -63,7 +64,7 @@ npm run dev
 
 ## 文档导航
 
-- [AGENTS.md](AGENTS.md) — 全局开发宪法与红线（v2.0）
+- [AGENTS.md](AGENTS.md) — 全局开发宪法与红线（v2.1，兼容 v2.0 契约）
 - [docs/01-data-schema.md](docs/01-data-schema.md) — 8 张 SQLite 表结构、26 类目、3 个真实演示用户、ALS 与向量产物契约
 - [docs/02-api-contract.md](docs/02-api-contract.md) — 14 个 REST API 契约、`/covers` 静态资源与 3 种聊天响应示例
 - [docs/03-agent-and-algo-interface.md](docs/03-agent-and-algo-interface.md) — `BookSearchEngine`、`run_agent` 函数签名与 Tool Schema

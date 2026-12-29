@@ -86,3 +86,19 @@
   ```
 - [ ] 将 `EMBEDDING_API_KEY` 临时置空后调用 `e.search_books('推理', mode='hybrid')` 能平滑降级返回关键词结果而不崩溃。
 - [ ] 所有 `cover_url` 均形如 `/covers/<文件名>`，与 `data/recommend/covers/` 真实文件一一对应。
+
+---
+
+## 四、v2.1 增强交付说明（已合入方案）
+
+针对原始数据集标签粒度偏粗的问题，Role A 在保持 v2.0 SQLite 8 表、26 主类目与全部对外契约不变的前提下，已完成以下旁路增强（零跨目录改动）：
+
+- **新增 3 个旁路产物（位于 `data/`）**：
+  - `data/recommend_candidates.npz`（~5.37 MB）：隐式 ALS + 共同阅读候选矩阵与隐式 ALS 图书隐向量（供新用户纯 NumPy fold-in）。
+  - `data/book_detail_tags.json`：2,025 本书的三级细标签（同义词归一化 + 冲突组隔离）。
+  - `data/book_topics.csv`（2,026 行）：一级 26 主类目 / 二级 106 标准主题 / 三级细标签可读快照（仅作查阅与答辩展示，在线服务不读）。
+  - （另含 `data/book_vectors.meta.json` 向量校验元信息。）
+- **新增脚本与模块（均位于 `data_pipeline/`）**：
+  - 离线（仅 `build_recall.py` 使用 PySpark）：`build_recall.py`（隐式 ALS + 共同阅读召回与图书因子导出）、`build_topics.py`（导出 `book_topics.csv`）、`evaluate_fusion.py` / `evaluate_topics.py`（离线召回与三级标签对比评估）。
+  - 在线旁路索引（**严禁 `import pyspark`**）：`recall.py`、`detail_tags.py`、`standard_topics.py`（106 标准主题规则词表）。
+  - 回归测试：`test_recommender.py`（校验 8 表 DDL 与 `docs/01-data-schema.md` 一致性、外键、向量及降级逻辑）。

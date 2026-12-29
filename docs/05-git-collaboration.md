@@ -15,9 +15,10 @@
 | 资产 | 大小 | 分发方式 |
 | --- | --- | --- |
 | `data/recommend/`（含 2,222 张本地封面 `covers/`） | ~60 MB | **群文件 / 网盘分发**（严禁提交 Git），全员解压放到本地 `data/recommend/` |
-| `data/library.db`（2,025 本纯图书 + 短评 + ALS 表） | ~3~5 MB | A 跑完后可提交进 Git（或随群文件分发） |
-| `data/book_vectors.npy`（2,025 × 1024 float32） | ~8.3 MB | A 跑完后可提交进 Git（远低于 GitHub 单文件 100MB 限制） |
-| `data/book_id_map.json` / `data/spark_analytics.json` | < 50 KB | 直接提交进 Git，全员 `git pull` 即用 |
+| `data/library.db`（2,025 本纯图书 + 短评 + ALS 表） | ~13.5 MB | 已提交进 Git，全员 `git pull` 即用 |
+| `data/book_vectors.npy` + `data/book_vectors.meta.json`（2,025 × 1024 float32 + 校验元信息） | ~8.3 MB | 已提交进 Git（远低于 GitHub 单文件 100MB 限制） |
+| `data/recommend_candidates.npz`（v2.1 隐式 ALS + 共同阅读候选与图书隐向量） | ~5.4 MB | 已提交进 Git，须与 `data/library.db` 保持同目录 |
+| `data/book_detail_tags.json` / `data/book_topics.csv` / `data/book_id_map.json` / `data/spark_analytics.json` | < 500 KB（合计） | 已提交进 Git，全员 `git pull` 即用 |
 
 ---
 
