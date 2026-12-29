@@ -31,6 +31,13 @@ const routes = [
     component: () => import('@/views/ChatView.vue'),
     meta: { title: 'AI 导读' },
   },
+  {
+    // 答辩演示专用：PySpark / ALS 数据与算法视图，不在普通读者主导航中
+    path: '/analytics',
+    name: 'analytics',
+    component: () => import('@/views/AnalyticsView.vue'),
+    meta: { title: '数据与算法' },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

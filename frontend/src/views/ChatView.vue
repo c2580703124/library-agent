@@ -10,10 +10,12 @@ import {
   Loader2,
   HelpCircle,
   ArrowRight,
+  ListTree,
 } from 'lucide-vue-next'
 import * as api from '@/api/client'
 import { store, notifyShelfChanged, showToast } from '@/store/app'
 import BookCard from '@/components/BookCard.vue'
+import ToolTrace from '@/components/ToolTrace.vue'
 
 const sessionId = ref('')
 const messages = ref([])
@@ -22,7 +24,17 @@ const sending = ref(false)
 const input = ref('')
 const listRef = ref(null)
 const useProfile = ref(localStorage.getItem('library-agent.useProfile') !== 'false')
+// 答辩演示开关：默认关闭以保持读者视角，打开后每条回答下方可展开 tool_trace
+const showTrace = ref(localStorage.getItem('library-agent.showTrace') === 'true')
 let localSeq = -1
+
+// 最后一条助手回答的下标：展开思考过程时默认展开它
+const lastAssistantIndex = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    if (messages.value[i].role === 'assistant') return i
+  }
+  return -1
+})
 
 // 空对话态：2×2 示例卡（带一句“这句能干嘛”的说明）
 const exampleCards = [
@@ -74,7 +86,9 @@ function initSession() {
 function scrollToBottom() {
   nextTick(() => {
     const el = listRef.value
-    if (el) el.scrollTop = el.scrollHeight
+    if (!el) return
+    // 空对话回到欢迎页顶部；有消息时滚到最新一条
+    el.scrollTop = messages.value.length ? el.scrollHeight : 0
   })
 }
 
@@ -84,11 +98,18 @@ function toggleProfile() {
   showToast(useProfile.value ? '已开启：推荐会结合你的书架与最近搜索' : '已关闭：只根据这次对话来推荐', 'info')
 }
 
+function toggleTrace() {
+  showTrace.value = !showTrace.value
+  localStorage.setItem('library-agent.showTrace', String(showTrace.value))
+  showToast(showTrace.value ? '已开启「查看思考过程」：回答下方可展开工具调用轨迹' : '已关闭「查看思考过程」', 'info')
+}
+
 function newSession() {
   if (sending.value) return
   sessionId.value = `sess-user${store.currentUserId}-${Date.now().toString(36)}`
   messages.value = []
   input.value = ''
+  scrollToBottom()
   showToast('已开启新对话', 'info')
 }
 
@@ -219,8 +240,8 @@ watch(
 
       <!-- 对话区（直铺式：不再让每条回答都包一层气泡） -->
       <section class="mt-4 flex h-[74vh] min-h-[560px] flex-col lg:h-[calc(100vh-220px)] lg:max-h-[840px]">
-        <!-- 顶部：是否参考书架与搜索记录 -->
-        <div class="flex items-center gap-3 rounded-2xl bg-paper-soft px-4 py-2.5 ring-1 ring-ink/5">
+        <!-- 顶部：是否参考书架与搜索记录 + 答辩用「查看思考过程」开关 -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-paper-soft px-4 py-2.5 ring-1 ring-ink/5">
           <button
             type="button"
             role="switch"
@@ -235,7 +256,7 @@ watch(
               :class="useProfile ? 'left-[22px]' : 'left-0.5'"
             />
           </button>
-          <div class="min-w-0 leading-tight">
+          <div class="min-w-0 flex-1 leading-tight">
             <p class="flex items-center gap-1.5 text-sub font-semibold text-ink">
               <ShieldCheck v-if="useProfile" class="h-4 w-4 text-brand-600" />
               <ShieldOff v-else class="h-4 w-4 text-ink-faint" />
@@ -245,6 +266,24 @@ watch(
               {{ useProfile ? '已开启：推荐会结合你收藏的书与最近的搜索。' : '已关闭：只根据你这次对话来推荐。' }}
             </p>
           </div>
+
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="showTrace"
+            aria-label="查看思考过程"
+            title="答辩演示：显示每轮回答的工具调用轨迹"
+            class="inline-flex h-8 w-full shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-caption font-medium transition duration-150 ease-smooth sm:w-auto"
+            :class="showTrace ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-ink/10 bg-paper-card text-ink-faint hover:border-brand-200 hover:text-brand-700'"
+            @click="toggleTrace"
+          >
+            <ListTree class="h-3.5 w-3.5" />
+            查看思考过程
+            <span
+              class="ml-0.5 h-1.5 w-1.5 rounded-full transition-colors duration-150"
+              :class="showTrace ? 'bg-brand-600' : 'bg-ink-ghost'"
+            />
+          </button>
         </div>
 
         <!-- 消息滚动区 -->
@@ -364,6 +403,14 @@ watch(
                     </RouterLink>
                   </div>
                 </div>
+
+                <!-- 答辩演示：可折叠的思考过程（tool_trace） -->
+                <ToolTrace
+                  v-if="showTrace && msg.metadata?.tool_trace?.length"
+                  :trace="msg.metadata.tool_trace"
+                  :used-profile="msg.metadata.used_profile"
+                  :default-open="idx === lastAssistantIndex"
+                />
               </div>
             </div>
 
