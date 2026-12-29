@@ -1,0 +1,339 @@
+{
+  "generated_at": "2026-12-28T14:38:40",
+  "engine": "PySpark 3.5.8 (local[4]) + MLlib ALS",
+  "total_works": 2025,
+  "pure_book_count": 2025,
+  "excluded_non_book_count": 0,
+  "total_ratings": 122473,
+  "train_ratings": 115803,
+  "test_ratings": 6670,
+  "total_users": 5000,
+  "total_reviews": 6628,
+  "global_avg_rating": 4.0045,
+  "bayesian_min_votes_m": 20,
+  "als_metrics": {
+    "rank": 16,
+    "max_iter": 10,
+    "reg_param": 0.1,
+    "cold_start_strategy": "drop",
+    "evaluated_test_rows": 6654,
+    "rmse": 0.8663222668888091,
+    "mae": 0.6895568642058744
+  },
+  "category_distribution": [
+    {
+      "category": "编程",
+      "count": 331,
+      "avg_rating": 4.21,
+      "avg_weighted_score": 4.05
+    },
+    {
+      "category": "青春文学",
+      "count": 314,
+      "avg_rating": 3.51,
+      "avg_weighted_score": 3.77
+    },
+    {
+      "category": "推理",
+      "count": 308,
+      "avg_rating": 3.82,
+      "avg_weighted_score": 3.88
+    },
+    {
+      "category": "投资",
+      "count": 303,
+      "avg_rating": 3.85,
+      "avg_weighted_score": 3.98
+    },
+    {
+      "category": "中国文学",
+      "count": 253,
+      "avg_rating": 4.11,
+      "avg_weighted_score": 4.08
+    },
+    {
+      "category": "经典名著",
+      "count": 178,
+      "avg_rating": 4.2,
+      "avg_weighted_score": 4.15
+    },
+    {
+      "category": "绘本漫画",
+      "count": 136,
+      "avg_rating": 4.12,
+      "avg_weighted_score": 4.07
+    },
+    {
+      "category": "用户体验设计",
+      "count": 58,
+      "avg_rating": 3.97,
+      "avg_weighted_score": 4.01
+    },
+    {
+      "category": "文学评论",
+      "count": 37,
+      "avg_rating": 3.65,
+      "avg_weighted_score": 3.95
+    },
+    {
+      "category": "武侠小说",
+      "count": 26,
+      "avg_rating": 4.1,
+      "avg_weighted_score": 4.07
+    },
+    {
+      "category": "外国文学",
+      "count": 14,
+      "avg_rating": 4.11,
+      "avg_weighted_score": 4.01
+    },
+    {
+      "category": "散文随笔",
+      "count": 14,
+      "avg_rating": 3.96,
+      "avg_weighted_score": 3.98
+    },
+    {
+      "category": "传记回忆录",
+      "count": 9,
+      "avg_rating": 3.43,
+      "avg_weighted_score": 3.84
+    },
+    {
+      "category": "历史文化",
+      "count": 6,
+      "avg_rating": 4.16,
+      "avg_weighted_score": 4.06
+    },
+    {
+      "category": "人际沟通",
+      "count": 5,
+      "avg_rating": 3.87,
+      "avg_weighted_score": 3.99
+    },
+    {
+      "category": "哲学美学",
+      "count": 5,
+      "avg_rating": 4.52,
+      "avg_weighted_score": 4.22
+    },
+    {
+      "category": "心理学",
+      "count": 5,
+      "avg_rating": 3.63,
+      "avg_weighted_score": 4.01
+    },
+    {
+      "category": "旅行纪实",
+      "count": 5,
+      "avg_rating": 4.09,
+      "avg_weighted_score": 3.95
+    },
+    {
+      "category": "生活方式",
+      "count": 5,
+      "avg_rating": 3.96,
+      "avg_weighted_score": 3.9
+    },
+    {
+      "category": "科普",
+      "count": 4,
+      "avg_rating": 4.48,
+      "avg_weighted_score": 4.14
+    },
+    {
+      "category": "诗歌",
+      "count": 3,
+      "avg_rating": 4.33,
+      "avg_weighted_score": 4.03
+    },
+    {
+      "category": "悬疑惊悚",
+      "count": 2,
+      "avg_rating": 4.19,
+      "avg_weighted_score": 4.06
+    },
+    {
+      "category": "社会文化",
+      "count": 2,
+      "avg_rating": 4.03,
+      "avg_weighted_score": 4.03
+    },
+    {
+      "category": "家庭教育",
+      "count": 1,
+      "avg_rating": 3.33,
+      "avg_weighted_score": 3.92
+    },
+    {
+      "category": "经济学",
+      "count": 1,
+      "avg_rating": 4.14,
+      "avg_weighted_score": 4.06
+    },
+    {
+      "category": "影视音乐",
+      "count": 0,
+      "avg_rating": 0.0,
+      "avg_weighted_score": 0.0
+    }
+  ],
+  "rating_distribution": [
+    {
+      "bucket": "4.5-5.0",
+      "count": 281
+    },
+    {
+      "bucket": "4.0-4.4",
+      "count": 730
+    },
+    {
+      "bucket": "3.5-3.9",
+      "count": 606
+    },
+    {
+      "bucket": "3.0-3.4",
+      "count": 249
+    },
+    {
+      "bucket": "<3.0",
+      "count": 59
+    }
+  ],
+  "top_authors": [
+    {
+      "author": "幾米",
+      "book_count": 53,
+      "avg_rating": 4.24
+    },
+    {
+      "author": "[日本] 东野圭吾",
+      "book_count": 41,
+      "avg_rating": 3.61
+    },
+    {
+      "author": "[英] 阿加莎·克里斯蒂",
+      "book_count": 26,
+      "avg_rating": 4.0
+    },
+    {
+      "author": "郭敬明",
+      "book_count": 24,
+      "avg_rating": 3.22
+    },
+    {
+      "author": "金庸",
+      "book_count": 20,
+      "avg_rating": 4.09
+    },
+    {
+      "author": "饶雪漫",
+      "book_count": 17,
+      "avg_rating": 3.29
+    },
+    {
+      "author": "张悦然",
+      "book_count": 15,
+      "avg_rating": 3.56
+    },
+    {
+      "author": "王小波",
+      "book_count": 15,
+      "avg_rating": 4.33
+    },
+    {
+      "author": "韩寒",
+      "book_count": 14,
+      "avg_rating": 3.72
+    },
+    {
+      "author": "[日本] 高木直子",
+      "book_count": 13,
+      "avg_rating": 4.2
+    },
+    {
+      "author": "高木直子",
+      "book_count": 13,
+      "avg_rating": 4.18
+    },
+    {
+      "author": "夏茗悠",
+      "book_count": 12,
+      "avg_rating": 3.73
+    },
+    {
+      "author": "[日] 岛田庄司",
+      "book_count": 11,
+      "avg_rating": 3.78
+    },
+    {
+      "author": "[日] 东野圭吾",
+      "book_count": 10,
+      "avg_rating": 3.64
+    },
+    {
+      "author": "张爱玲",
+      "book_count": 10,
+      "avg_rating": 4.26
+    },
+    {
+      "author": "京极夏彦",
+      "book_count": 9,
+      "avg_rating": 4.09
+    },
+    {
+      "author": "明晓溪",
+      "book_count": 9,
+      "avg_rating": 3.28
+    },
+    {
+      "author": "[美国] 严歌苓",
+      "book_count": 8,
+      "avg_rating": 4.12
+    },
+    {
+      "author": "[美国] 埃勒里·奎因",
+      "book_count": 8,
+      "avg_rating": 3.91
+    },
+    {
+      "author": "周浩晖",
+      "book_count": 8,
+      "avg_rating": 3.73
+    }
+  ],
+  "publish_year_trend": [
+    {
+      "decade": "1950s",
+      "count": 4
+    },
+    {
+      "decade": "1960s",
+      "count": 3
+    },
+    {
+      "decade": "1970s",
+      "count": 4
+    },
+    {
+      "decade": "1980s",
+      "count": 14
+    },
+    {
+      "decade": "1990s",
+      "count": 126
+    },
+    {
+      "decade": "2000s",
+      "count": 1033
+    },
+    {
+      "decade": "2010s",
+      "count": 835
+    },
+    {
+      "decade": "2020s",
+      "count": 2
+    }
+  ]
+}
