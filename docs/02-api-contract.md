@@ -314,3 +314,6 @@
 ## 四、前端 Mock 切换指引（D 专用）
 
 D 在 `frontend/src/api/client.js` 中通过 `import.meta.env.VITE_USE_MOCK === 'true'` 切换 Mock 与真实后端；Mock 数据必须 100% 遵循本文件 5 星制、26 类目、真实 `BookCard` / `BookReviewItem` 与 3 种 `/api/chat` 场景。
+
+- **默认值注意**：`frontend/src/api/client.js` 在未配置 `VITE_USE_MOCK` 时默认走 Mock（`true`）；与真实 FastAPI 联调时，必须在 `frontend/.env` 设置 `VITE_USE_MOCK=false` 并**重启** `npm run dev`（Vite 仅在启动时读取 `.env`）。
+- **读者视角界面与答辩技术入口（方案 B）**：主导航保持面向读者的清爽体验；同时在侧栏低调入口提供独立路由 **`/analytics`（`AnalyticsView.vue`）** 调用 `GET /api/books/analytics` 展示 PySpark/ALS 评估指标，在 `ChatView.vue` 内提供可折叠 **`ToolTrace.vue`（「查看思考过程」）** 展示 `tool_trace` 与 `used_profile`。后端 14 个接口与 `client.js` 契约字段全部完整保留。

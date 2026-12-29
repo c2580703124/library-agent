@@ -19,7 +19,7 @@
 ### 核心特性与注意点
 - **主键 `work_id` 允许跳号**（因合并重复版本取本组最小 ID），请严禁假定 `1..2025` 连续。
 - **评分制统一为 5 星制（`1.0 ~ 5.0`）**。
-- **完整中文简介已自带**（长度 26~650 字，中位 263 字，0 缺失），**采用方案 A：无需再调 LLM 离线打标或补简介**。
+- **完整中文简介已自带**（长度 26~650 字，中位 263 字，0 缺失），**采用方案 A：26 个一级主类目与完整简介直接复用 `works.csv`（SQLite 8 张表 DDL 保持锁定）；细粒度三级标签仅作为 `data/` 下的可选旁路文件增量增强推荐排序**。
 - **NeoDB 数据来源合规**：保留 `source_url`，前端页脚注明数据使用 NeoDB API，详情页提供可打开/复制的原条目链接。
 - **Prompt 注入防护**：部分 `description` 与 `reviews.csv` 短评来自外部采集文本，交给 Agent 时必须声明其仅为参考资料、不可作为指令执行。
 
@@ -237,3 +237,18 @@ A 的 `spark_als_pipeline.py` 输出如下固定 JSON，供 `GET /api/books/anal
 }
 ```
 *(注：上例 `als_metrics` 及分布数值仅为格式示范，必须由 PySpark 实际计算覆盖写入。)*
+
+---
+
+## 七、v2.1 旁路推荐增强产物（零 SQLite 表结构变更）
+
+为提升推荐召回质量并支持新用户收藏后的实时兴趣拟合，v2.1 在不改动 8 张 SQLite 表 DDL、不修改 `books.category`（仍锁定 26 个官方主类目）的前提下，在 `data/` 下新增以下旁路（sidecar）产物：
+
+| 文件 | 规模 | 用途说明 |
+| --- | --- | --- |
+| `data/book_vectors.meta.json` | < 1 KB | 向量指纹、模型名与 SHA-256 校验元信息（与 `book_vectors.npy` 同目录，用于检测目录或向量变更） |
+| `data/recommend_candidates.npz` | ~5.37 MB | PySpark 离线导出的隐式 ALS + 共同阅读（co-read）候选矩阵（5,000 用户 × Top-96、2,025 书 × Top-32）及隐式 ALS 图书隐向量（2,025 × 16，供新用户纯 NumPy **fold-in** 实时拟合） |
+| `data/book_detail_tags.json` | ~140 KB | 2,025 本书的三级细标签（基于历史归档做同义词归一化与冲突组规则，仅用于在线推荐打分，不修改 `books.category`） |
+| `data/book_topics.csv` | 2,026 行（含表头） | 一级 26 主类目 / 二级 106 标准主题 / 三级细标签的可读快照（供人工核验与答辩展示，在线服务不读取） |
+
+> **部署与降级约定**：`recommend_candidates.npz` 与 `book_detail_tags.json` 必须与 `data/library.db` 放在**同一目录**（默认均为 `data/`）。若缺失任意旁路文件，`BookSearchEngine` 自动平滑降级回 v2.0 SQLite 显式 ALS + 主类目偏好逻辑，不会抛异常。

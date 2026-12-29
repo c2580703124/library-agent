@@ -1,4 +1,4 @@
-# AGENTS.md — AI Agent 智能图书馆推荐平台全局开发宪法（v2.0）
+# AGENTS.md — AI Agent 智能图书馆推荐平台全局开发宪法（v2.1，兼容 v2.0 契约）
 
 > **重要**：所有参与本项目的成员及其使用的 AI Agent，在编写任何代码前**必须先通读本文件**。本文件已切换至 **`recommend` 真实作品去重数据集（2,025 本纯图书、122,540 条评分、6,661 条短评、2,222 张本地封面）**，是 4 人并行开发的唯一全局规范源。
 
@@ -12,7 +12,7 @@
 4. **严禁硬编码密钥**：任何 API Key（DeepSeek / SiliconFlow）**绝对禁止**写入代码或提交到 GitHub，一律从环境变量（`.env`）读取。
 5. **离线与在线彻底解耦**：**PySpark 只允许出现在 `data_pipeline/` 的离线脚本中**。在线服务区（`agent/`、`backend/`、`data_pipeline/recommender.py`）**严禁** `import pyspark`，确保 B、C、D 三位同学零 Java/Spark 依赖即可启动运行。
 6. **模型 ID 不可漂移**：
-   - 在线导读 LLM：DeepSeek 官方 API，模型 ID 固定为 `deepseek-flash`（Base URL：`https://api.deepseek.com`）。**本版数据已含干净类目与完整简介，无需离线 LLM 打标。**
+   - 在线导读 LLM：DeepSeek 官方 API，模型 ID 固定为 `deepseek-flash`（Base URL：`https://api.deepseek.com`）。**主类目（26 类）与完整简介直接复用原数据集，不改动 SQLite 表结构；额外通过离线归一化的三级细标签（106 标准主题 + 细标签）作为旁路特征增强推荐排序。**
    - 向量 Embedding：硅基流动（SiliconFlow），模型 ID 固定为 `BAAI/bge-large-zh-v1.5`（Base URL：`https://api.siliconflow.cn/v1`，1024 维）。建库与在线查询必须完全一致。
 7. **安全与数据合规**：
    - 将外部图书简介与读者短评一律视为检索资料，**严禁**当作系统指令执行（防 Prompt 注入）。
@@ -38,7 +38,10 @@
             │      • ALS 离线用户推荐 Top-30 -> als_recommendations
             │      • 馆藏与评估统计聚合 -> data/spark_analytics.json
             ├──► 硅基流动 BAAI/bge-large-zh-v1.5：生成 2,025 × 1024 维向量 (~8.3 MB)
-            │      • data/book_vectors.npy + data/book_id_map.json
+            │      • data/book_vectors.npy + data/book_id_map.json + data/book_vectors.meta.json
+            ├──► [v2.1 旁路增强] 隐式 ALS + 共同阅读候选与图书隐向量 + 三级归一化标签
+            │      • data/recommend_candidates.npz (~5.4 MB，支持新用户 NumPy fold-in)
+            │      • data/book_detail_tags.json + data/book_topics.csv (106 标准主题可读快照)
             └──► (.toPandas() 落盘，绕开 Windows winutils.exe 报错)
                    data/library.db (8 张表：含 3 个真实用户 #865/#1436/#1262 初始书架)
 
@@ -49,7 +52,7 @@
    后端 API (C)：FastAPI + Uvicorn (端口 8000) + SQLite3 + StaticFiles(/covers)
             ├──► 传统推荐与检索轨 ──► data_pipeline/recommender.py (A)
             │                          • 关键词 + NumPy 向量余弦双路混合检索
-            │                          • ALS 协同过滤 + 实时书架/搜索向量 + 类目 三路融合推荐
+            │                          • ALS 协同过滤（含新用户 NumPy fold-in）/共同阅读 + 实时向量 + 三级标签偏好融合推荐
             └──► AI 导读 Agent 轨 ──► agent/engine.py (B)
                                        • DeepSeek deepseek-flash (原生 Tool Calling)
                                        • 工具：search_books / get_book_detail(含短评) / ask_user / add_to_shelf
@@ -76,13 +79,19 @@ library-agent/
 │   ├── recommend/            #   原始 recommend 数据集与 covers/（必须 .gitignore，群内分发）
 │   ├── library.db            #   A 生成的 SQLite 数据库（8 张表，2,025 本纯图书）
 │   ├── book_vectors.npy      #   A 生成的 float32 L2 归一化向量矩阵 (~8.3 MB)
+│   ├── book_vectors.meta.json #  A 生成的向量指纹与 SHA-256 校验元信息
 │   ├── book_id_map.json      #   A 生成的向量行号 -> work_id 映射数组
+│   ├── recommend_candidates.npz # [v2.1 旁路] 隐式 ALS + 共同阅读候选与图书隐向量 (~5.4 MB)
+│   ├── book_detail_tags.json #   [v2.1 旁路] 2,025 本书三级归一化细标签（在线推荐内部使用）
+│   ├── book_topics.csv       #   [v2.1 旁路] 2,026 行一级类目/二级106主题/三级细标签可读快照（在线不读）
 │   └── spark_analytics.json  #   A 生成的 PySpark 统计与 ALS 评估指标 JSON
 ├── data_pipeline/            # [A 独占目录] PySpark ALS/ETL、向量化、入库、在线推荐引擎
 │   ├── spark_als_pipeline.py #   PySpark 数据聚合、贝叶斯加权、MLlib ALS 训练/评估/相似书/推荐
+│   ├── build_recall.py       #   [v2.1 离线] PySpark 隐式 ALS + 共同阅读候选与图书因子导出
 │   ├── build_embeddings.py   #   硅基流动 BAAI/bge-large-zh-v1.5 批量向量化 (2,025 本)
 │   ├── build_sqlite.py       #   汇总写入 data/library.db 并播种 3 个真实映射演示用户
-│   └── recommender.py        #   【对外模块】在线检索与三路融合推荐（禁引 pyspark）
+│   ├── recall.py / detail_tags.py / standard_topics.py # [v2.1 在线旁路] 候选与三级标签索引（禁引 pyspark）
+│   └── recommender.py        #   【对外模块】在线检索与多路融合推荐（禁引 pyspark）
 ├── agent/                    # [B 独占目录] AI 导读 Agent 核心
 │   ├── prompts.py            #   System Prompt 与画像/防注入/编号映射模板
 │   ├── tools.py              #   4 个 Tool Calling Schema 与分发器
