@@ -1,16 +1,19 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { RefreshCw, Sparkles, ArrowRight, BookMarked, Search, Flame, TrendingUp, MessageSquareText } from 'lucide-vue-next'
+import { RefreshCw, Sparkles, ArrowRight, Search, Flame, TrendingUp, MessageSquareText } from 'lucide-vue-next'
 import * as api from '@/api/client'
-import { store, currentUser, showToast } from '@/store/app'
-import { ALL_CATEGORIES, FEATURED_CATEGORIES, STRATEGY_META } from '@/utils/category'
+import { store, currentUser } from '@/store/app'
+import { FEATURED_CATEGORIES } from '@/utils/category'
+import { cleanPersona } from '@/utils/format'
 import BookCard from '@/components/BookCard.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import CategoryPicker from '@/components/CategoryPicker.vue'
 
 const router = useRouter()
 const me = computed(() => currentUser())
+const persona = computed(() => cleanPersona(me.value?.persona) || '在馆藏里，找到下一本想读的书。')
 
 const loading = ref(true)
 const refreshing = ref(false)
@@ -19,22 +22,11 @@ const rec = ref(null)
 const categoryCounts = ref({})
 const excludedIds = ref([])
 
-const strategyMeta = computed(
-  () => STRATEGY_META[rec.value?.strategy] || { label: rec.value?.strategy || '推荐中', tone: 'brand' },
-)
 const profile = computed(
   () => rec.value?.profile_summary || { shelf_count: 0, top_categories: [], recent_queries: [], has_als_profile: false },
 )
 const loaded = computed(() => !!rec.value)
 const books = computed(() => rec.value?.books || [])
-
-const strategyTone = {
-  brand: 'border-brand-200 bg-brand-50 text-brand-700',
-  teal: 'border-teal-200 bg-teal-50 text-teal-700',
-  indigo: 'border-indigo-200 bg-indigo-50 text-indigo-700',
-  amber: 'border-amber-200 bg-amber-100/70 text-amber-600',
-  slate: 'border-ink/10 bg-ink/5 text-ink-soft',
-}
 
 async function loadCategories() {
   try {
@@ -72,9 +64,8 @@ async function shuffle() {
   if (!books.value.length) {
     // 候选书都被排过一轮 → 清空 exclude 从头再来
     await loadRecommendations({ exclude: [], silent: true })
-    showToast('已重新为你推荐一轮', 'info')
   } else if (!error.value) {
-    showToast('已换一批推荐', 'success')
+    // 轻量反馈：换了一批（顶部已有旋转图标与淡出过渡）
   }
 }
 
@@ -100,139 +91,123 @@ watch(
 
 <template>
   <div class="page-shell py-6 sm:py-8">
-    <!-- Hero -->
-    <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 text-white shadow-lift">
-      <div class="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-amber-400/20 blur-2xl" />
-      <div class="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-white/10 blur-2xl" />
-      <div class="pointer-events-none absolute inset-y-0 right-0 hidden w-1/2 bg-[radial-gradient(circle_at_70%_30%,rgba(255,255,255,0.12),transparent_60%)] lg:block" />
-
-      <div class="relative grid gap-8 px-6 py-8 sm:px-10 sm:py-10 lg:grid-cols-[1.45fr_1fr] lg:items-center">
-        <div>
-          <p class="eyebrow !text-brand-200">AI 智能图书馆 · 三路融合推荐</p>
-          <h1 class="mt-2 text-balance font-serif text-[26px] font-bold leading-tight sm:text-[34px]">
+    <!-- 轻量欢迎区（替代原深绿大横幅） -->
+    <section class="relative overflow-hidden rounded-2xl bg-paper-card p-5 pl-6 shadow-card ring-1 ring-ink/5 sm:p-6 sm:pl-7">
+      <span class="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-brand-700" />
+      <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-x-8 sm:gap-y-4">
+        <div class="min-w-0 sm:flex-1">
+          <p class="eyebrow">拾页 · 智能图书馆</p>
+          <h1 class="mt-1.5 text-balance font-serif text-[25px] font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
             你好，{{ me?.username || '读者' }}，今天想读点什么？
           </h1>
-          <p class="mt-3 max-w-xl text-sm leading-relaxed text-brand-100/90">
-            {{ me?.persona || '在 2,025 本馆藏中，让离线 ALS 协同过滤与在线语义向量一起，帮你找到下一本书。' }}
+          <p class="mt-2 max-w-xl text-sub leading-relaxed text-ink-soft">
+            {{ persona }}
           </p>
-
-          <div v-if="profile.top_categories.length || me?.liked_tags" class="mt-4 flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] text-brand-100/70">偏好类目</span>
-            <span
-              v-for="c in profile.top_categories"
-              :key="c"
-              class="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[12px] font-medium text-white"
-            >
-              {{ c }}
-            </span>
-          </div>
-
-          <div class="mt-6 flex flex-wrap items-center gap-3">
-            <RouterLink to="/chat" class="btn bg-white !px-4 text-brand-800 shadow-sm hover:bg-brand-50">
-              <Sparkles class="h-4 w-4" /> 去 AI 导读舱
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <RouterLink to="/chat" class="btn-primary h-9 !px-4 text-[13px]">
+              <Sparkles class="h-4 w-4" /> 去 AI 导读
             </RouterLink>
             <button
               type="button"
-              class="btn border border-white/25 bg-white/10 !px-4 text-white hover:bg-white/20"
+              class="btn-ghost h-9 !px-4 text-[13px]"
               :disabled="refreshing || loading"
               @click="shuffle"
             >
               <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': refreshing }" />
               {{ refreshing ? '换一批中…' : '换一批推荐' }}
             </button>
-            <RouterLink to="/rankings" class="hidden items-center gap-1 text-[13px] text-brand-100 underline-offset-4 hover:underline sm:inline-flex">
+            <RouterLink
+              to="/rankings"
+              class="ml-1 inline-flex items-center gap-1 text-caption text-ink-faint underline-offset-4 transition-colors hover:text-brand-700 hover:underline"
+            >
               看看馆藏榜单 <ArrowRight class="h-3.5 w-3.5" />
             </RouterLink>
           </div>
         </div>
 
-        <!-- 右侧：画像速览玻璃卡 -->
-        <div class="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm sm:p-5">
-          <div class="grid grid-cols-3 gap-3 text-center">
-            <div>
-              <p class="font-serif text-2xl font-bold tabular-nums">{{ loaded ? profile.shelf_count : '—' }}</p>
-              <p class="mt-0.5 text-[11px] text-brand-100/80">书架藏书</p>
-            </div>
-            <div class="border-x border-white/15">
-              <p class="font-serif text-2xl font-bold tabular-nums">{{ loaded ? profile.top_categories.length : '—' }}</p>
-              <p class="mt-0.5 text-[11px] text-brand-100/80">偏好类目</p>
-            </div>
-            <div>
-              <p class="font-serif text-2xl font-bold tabular-nums">{{ loaded ? profile.recent_queries.length : '—' }}</p>
-              <p class="mt-0.5 text-[11px] text-brand-100/80">近期搜索</p>
-            </div>
-          </div>
-          <div class="mt-4 border-t border-white/15 pt-3">
-            <p class="text-[11px] text-brand-100/80">近期搜索词</p>
-            <div class="mt-1.5 flex flex-wrap gap-1.5">
-              <template v-if="profile.recent_queries.length">
-                <span
-                  v-for="q in profile.recent_queries"
-                  :key="q"
-                  class="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[12px] text-white/90"
-                >
-                  <Search class="h-3 w-3 opacity-70" />{{ q }}
-                </span>
-              </template>
-              <span v-else class="text-[12px] text-brand-100/70">
-                {{ loaded ? '还没有搜索记录，去「智能搜索」试试自然语言找书。' : '正在读取你的画像…' }}
-              </span>
-            </div>
-          </div>
-          <p class="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-brand-100/70">
-            <BookMarked class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            推荐由 PySpark ALS 离线预测 + 在线向量 / 类目三路融合得出，加入或移除书架后会实时重算。
-          </p>
+        <!-- 阅读速览：三个数字收成一行胶囊 -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-paper-soft px-3 py-1.5 text-caption text-ink-faint">
+            藏书 <strong class="font-semibold text-ink tabular-nums">{{ loaded ? profile.shelf_count : '—' }}</strong>
+          </span>
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-paper-soft px-3 py-1.5 text-caption text-ink-faint">
+            偏好 <strong class="font-semibold text-ink tabular-nums">{{ loaded ? profile.top_categories.length : '—' }}</strong> 类
+          </span>
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-paper-soft px-3 py-1.5 text-caption text-ink-faint">
+            近期搜索 <strong class="font-semibold text-ink tabular-nums">{{ loaded ? profile.recent_queries.length : '—' }}</strong> 条
+          </span>
         </div>
+      </div>
+
+      <!-- 偏好类目 + 近期搜索词（紧凑一行） -->
+      <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-ink/5 pt-3 text-caption">
+        <template v-if="profile.top_categories.length">
+          <span class="text-ink-faint">偏好类目</span>
+          <span
+            v-for="c in profile.top_categories"
+            :key="c"
+            class="rounded-full bg-brand-50 px-2.5 py-0.5 font-medium text-brand-700"
+          >
+            {{ c }}
+          </span>
+        </template>
+        <span class="text-ink-faint" :class="profile.top_categories.length ? 'ml-2' : ''">近期搜索</span>
+        <template v-if="profile.recent_queries.length">
+          <span
+            v-for="q in profile.recent_queries"
+            :key="q"
+            class="inline-flex items-center gap-1 text-ink-soft"
+          >
+            <Search class="h-3 w-3 text-ink-ghost" />{{ q }}
+          </span>
+        </template>
+        <span v-else class="text-ink-faint">
+          {{ loaded ? '还没有搜索记录，去「智能搜索」试试自然语言找书。' : '正在整理你的阅读偏好…' }}
+        </span>
       </div>
     </section>
 
-    <!-- 类目快捷入口 -->
-    <section class="mt-6 flex flex-wrap items-center gap-2">
-      <span class="mr-1 hidden items-center gap-1 text-[13px] font-medium text-ink-soft sm:inline-flex">
+    <!-- 类目入口：8 个热门胶囊 + 全部类目弹出面板 -->
+    <section class="mt-5 flex flex-wrap items-center gap-2">
+      <span class="mr-1 hidden items-center gap-1 text-caption font-medium text-ink-soft sm:inline-flex">
         <Flame class="h-4 w-4 text-amber-500" /> 热门类目
       </span>
       <button
         v-for="c in FEATURED_CATEGORIES"
         :key="c"
         type="button"
-        class="chip hover:border-brand-300 hover:text-brand-700"
+        class="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/10 bg-white/80 px-3.5 text-caption font-medium text-ink-soft transition duration-150 ease-smooth hover:border-brand-300 hover:text-brand-700"
         @click="goCategory(c)"
       >
         {{ c }}
-        <span class="text-[10px] text-ink-faint tabular-nums">{{ categoryCounts[c] ?? '' }}</span>
+        <span class="text-micro text-ink-faint tabular-nums">{{ categoryCounts[c] ?? '' }}</span>
       </button>
-      <select
-        class="input ml-auto !w-auto max-w-[168px] !py-1.5 text-[12px]"
-        aria-label="全部 26 类"
-        :value="''"
-        @change="goCategory($event.target.value)"
-      >
-        <option value="" disabled>全部 26 类…</option>
-        <option v-for="c in ALL_CATEGORIES" :key="c" :value="c">{{ c }}（{{ categoryCounts[c] ?? 0 }} 本）</option>
-      </select>
+      <CategoryPicker
+        class="ml-auto"
+        :model-value="''"
+        :counts="categoryCounts"
+        placeholder="全部类目"
+        aria-label="全部类目"
+        @update:model-value="goCategory"
+      />
     </section>
 
     <!-- 推荐流 -->
     <section class="mt-7">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 class="section-title">为你融合推荐</h2>
-          <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[12px] text-ink-faint">
-            <span
-              class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-              :class="strategyTone[strategyMeta.tone]"
-            >
-              <TrendingUp class="h-3 w-3" /> {{ strategyMeta.label }}
-            </span>
-            <span v-if="rec" class="tabular-nums">
-              共 {{ books.length }} 本候选 · {{ profile.has_als_profile ? '已关联真实用户历史' : '新用户（无 ALS 历史）' }}
-            </span>
-          </div>
+          <h2 class="section-title">为你推荐</h2>
+          <p v-if="rec" class="mt-1.5 text-caption text-ink-faint tabular-nums">
+            {{
+              profile.shelf_count === 0 && profile.recent_queries.length === 0
+                ? '先从馆藏里口碑最好的书开始；收藏几本或搜几次，推荐会越来越懂你。'
+                : `根据你的书架与最近搜索，为你挑了 ${books.length} 本。`
+            }}
+          </p>
         </div>
         <button
           type="button"
-          class="btn-ghost !px-3.5"
+          class="btn-ghost h-9 !px-3.5 text-[13px]"
           :disabled="refreshing || loading"
           @click="shuffle"
         >
@@ -242,7 +217,7 @@ watch(
       </div>
 
       <!-- 加载骨架 -->
-      <div v-if="loading" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div v-if="loading" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
         <SkeletonCard v-for="n in 6" :key="n" />
       </div>
 
@@ -263,44 +238,50 @@ watch(
         </EmptyState>
       </div>
 
-      <!-- 图书网格 -->
-      <div v-else class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <BookCard v-for="b in books" :key="b.id" :book="b" />
+      <!-- 图书网格：换一批时淡出，新卡片 30ms 间隔依次淡入 -->
+      <div
+        v-else
+        class="mt-5 grid grid-cols-1 gap-4 transition-opacity duration-150 ease-smooth sm:grid-cols-2 xl:grid-cols-3"
+        :class="refreshing ? 'pointer-events-none opacity-50' : 'opacity-100'"
+        :aria-busy="refreshing"
+      >
+        <BookCard
+          v-for="(b, i) in books"
+          :key="b.id"
+          :book="b"
+          :eager="i < 4"
+          class="animate-card-in"
+          :style="{ animationDelay: `${Math.min(i, 11) * 32}ms` }"
+        />
       </div>
     </section>
 
     <!-- 底部双入口 -->
     <section class="mt-10 grid gap-4 md:grid-cols-2">
-      <RouterLink
-        to="/rankings"
-        class="card card-hover group flex items-center gap-4 p-5"
-      >
-        <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-          <TrendingUp class="h-6 w-6" />
+      <RouterLink to="/rankings" class="card card-hover group flex items-center gap-4 p-4">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
+          <TrendingUp class="h-5 w-5" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block font-serif text-base font-bold text-ink">榜单与 PySpark 分析看板</span>
-          <span class="mt-1 block text-[13px] leading-relaxed text-ink-soft">
-            三大榜单 + ALS 真实 RMSE / MAE 评估指标、26 类目分布与出版年代趋势。
+          <span class="block font-serif text-[15px] font-bold text-ink">热门榜单</span>
+          <span class="mt-0.5 block text-sub leading-relaxed text-ink-soft">
+            看看大家都在读什么：综合口碑榜、高分榜与热度榜。
           </span>
         </span>
-        <ArrowRight class="h-5 w-5 shrink-0 text-ink-faint transition-transform group-hover:translate-x-1 group-hover:text-brand-700" />
+        <ArrowRight class="h-5 w-5 shrink-0 text-ink-ghost transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-brand-700" />
       </RouterLink>
 
-      <RouterLink
-        to="/chat"
-        class="card card-hover group flex items-center gap-4 p-5"
-      >
-        <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
-          <MessageSquareText class="h-6 w-6" />
+      <RouterLink to="/chat" class="card card-hover group flex items-center gap-4 p-4">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+          <MessageSquareText class="h-5 w-5" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block font-serif text-base font-bold text-ink">AI 导读舱</span>
-          <span class="mt-1 block text-[13px] leading-relaxed text-ink-soft">
-            需求模糊时先追问，再检索并读真实短评；说一句“把第二本加到书架”就能直接收书。
+          <span class="block font-serif text-[15px] font-bold text-ink">AI 导读</span>
+          <span class="mt-0.5 block text-sub leading-relaxed text-ink-soft">
+            不知道读什么？告诉 AI 导读员你的心情或偏好，让它帮你挑书、找书、加入书架。
           </span>
         </span>
-        <ArrowRight class="h-5 w-5 shrink-0 text-ink-faint transition-transform group-hover:translate-x-1 group-hover:text-brand-700" />
+        <ArrowRight class="h-5 w-5 shrink-0 text-ink-ghost transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-brand-700" />
       </RouterLink>
     </section>
   </div>
