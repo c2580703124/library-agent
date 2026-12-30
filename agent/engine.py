@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from collections.abc import Mapping
@@ -22,9 +23,11 @@ from .prompts import build_system_prompt
 from .tools import TOOLS, execute_tool
 
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
-DEFAULT_REASONING_EFFORT = "high"
+DEFAULT_REASONING_EFFORT = "low"
 _REASONING_EFFORTS = {"none", "low", "high", "max"}
 FALLBACK_REPLY = (
     "AI 导读服务暂时繁忙，请稍后再试，或先使用顶部搜索框查找图书。"
@@ -104,7 +107,7 @@ def _create_client() -> Any:
         os.getenv("DEEPSEEK_BASE_URL", "").strip()
         or DEFAULT_DEEPSEEK_BASE_URL
     )
-    return OpenAI(api_key=api_key, base_url=base_url, timeout=30.0)
+    return OpenAI(api_key=api_key, base_url=base_url, timeout=25.0, max_retries=1)
 
 
 def _model_name() -> str:
@@ -577,4 +580,5 @@ def run_agent(
             "used_profile": profile_available,
         }
     except Exception:
+        logger.exception("run_agent failed (user_id=%s, use_profile=%s)", user_id, use_profile)
         return _empty_result(profile_available)

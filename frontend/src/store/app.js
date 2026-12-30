@@ -49,24 +49,36 @@ export async function initStore() {
   }
 }
 
-export async function refreshShelf() {
-  if (!store.currentUserId) return
+export async function refreshShelf(targetUserId = store.currentUserId) {
+  if (!targetUserId) return
   try {
-    const data = await api.getShelf(store.currentUserId)
-    store.shelfIds = (data.items || []).map((i) => Number(i.book_id))
-    store.shelfCount = data.total ?? store.shelfIds.length
-    const u = store.users.find((x) => x.id === store.currentUserId)
-    if (u) u.shelf_count = store.shelfCount
+    const data = await api.getShelf(targetUserId)
+    const ids = (data.items || []).map((i) => Number(i.book_id))
+    const total = data.total ?? ids.length
+    if (targetUserId === store.currentUserId) {
+      store.shelfIds = ids
+      store.shelfCount = total
+    }
+    const u = store.users.find((x) => x.id === targetUserId)
+    if (u) u.shelf_count = total
+    return { ids, total }
   } catch {
     // 静默失败：保留上次状态，页面另有错误提示
+    return null
   }
 }
 
 export async function switchUser(userId) {
-  if (!userId || userId === store.currentUserId) return
-  store.currentUserId = Number(userId)
-  localStorage.setItem(LS_USER_KEY, String(store.currentUserId))
-  await refreshShelf()
+  const nextId = Number(userId)
+  if (!nextId || nextId === store.currentUserId) return
+  localStorage.setItem(LS_USER_KEY, String(nextId))
+  const shelf = await refreshShelf(nextId)
+  // 同一 tick 更新 userId 与版本信号，避免 HomeView watcher 重复拉取推荐
+  store.currentUserId = nextId
+  if (shelf) {
+    store.shelfIds = shelf.ids
+    store.shelfCount = shelf.total
+  }
   store.shelfVersion += 1
   store.recVersion += 1
 }

@@ -58,20 +58,27 @@ async function loadTodayPick() {
   }
 }
 
+let recSeq = 0
+
 async function loadRecommendations({ exclude = [], silent = false } = {}) {
   if (!store.currentUserId) return
+  const seq = ++recSeq
   if (silent) refreshing.value = true
   else loading.value = true
   error.value = ''
   try {
     const data = await api.getRecommendations({ user_id: store.currentUserId, limit: 12, exclude_ids: exclude })
+    if (seq !== recSeq) return
     rec.value = data
     excludedIds.value = exclude
   } catch (err) {
+    if (seq !== recSeq) return
     error.value = friendlyError(err, '推荐加载', '请点下方按钮重新加载')
   } finally {
-    loading.value = false
-    refreshing.value = false
+    if (seq === recSeq) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
