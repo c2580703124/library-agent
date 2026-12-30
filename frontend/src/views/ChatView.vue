@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import * as api from '@/api/client'
 import { store, notifyShelfChanged, showToast } from '@/store/app'
+import { friendlyError } from '@/utils/format'
 import BookCard from '@/components/BookCard.vue'
 import ToolTrace from '@/components/ToolTrace.vue'
 
@@ -183,11 +184,11 @@ async function send(text) {
     messages.value.push({
       id: localSeq--,
       role: 'assistant',
-      content: `抱歉，我这边暂时没能回答：${err?.message || '请稍后再试'}。你可以稍后再试一次。`,
+      content: `抱歉，我这边暂时没能回答：${friendlyError(err, '发送消息', '请再发一次试试')}`,
       metadata: { error: true },
       created_at: '',
     })
-    showToast(err?.message || '发送失败', 'error')
+    showToast(friendlyError(err, '发送消息', '请再发一次试试'), 'error')
   } finally {
     sending.value = false
     scrollToBottom()

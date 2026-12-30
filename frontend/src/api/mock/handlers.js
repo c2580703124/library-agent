@@ -247,6 +247,58 @@ function vectorScore(book, tokens, hintedCategories, hintedAuthor) {
   return Math.min(1, score)
 }
 
+// Mock 检索也能感知二三级标签：按需懒加载标签快照，避免首屏加载 300KB JSON
+let mockTopics = null
+let mockTopicsPromise = null
+let mockTopicTitleIndex = null
+
+async function ensureMockTopics() {
+  if (mockTopics) return mockTopics
+  if (!mockTopicsPromise) {
+    mockTopicsPromise = import('../../data/bookTopics.json')
+      .then((m) => (mockTopics = m.default || m))
+      .catch(() => (mockTopics = {}))
+  }
+  return mockTopicsPromise
+}
+
+function tagSetOf(book, topics) {
+  if (!topics) return []
+  let entry = topics[String(book.id)]
+  if (entry && entry.title && entry.title !== book.title) entry = null
+  if (!entry) {
+    if (!mockTopicTitleIndex) {
+      mockTopicTitleIndex = new Map()
+      for (const [key, v] of Object.entries(topics)) {
+        if (v?.title && !mockTopicTitleIndex.has(v.title)) mockTopicTitleIndex.set(v.title, key)
+      }
+    }
+    const key = mockTopicTitleIndex.get(book.title)
+    entry = key ? topics[key] : null
+  }
+  if (!entry) return []
+  return [...new Set([...(entry.s || []), ...(entry.t || [])])]
+}
+
+// 0~1：整词/短语命中标签记 1，按 token 部分命中最高 0.85
+function topicMatch(book, query, tokens, topics) {
+  const tags = tagSetOf(book, topics)
+  if (!tags.length) return 0
+  const q = String(query || '').toLowerCase()
+  let best = 0
+  for (const tag of tags) {
+    const tg = String(tag).toLowerCase()
+    if (!tg) continue
+    if (q && (q.includes(tg) || tg.includes(q))) return 1
+    let c = 0
+    for (const t of tokens) {
+      if (t.length >= 2 && (tg.includes(t) || t.includes(tg))) c += 1
+    }
+    if (c) best = Math.max(best, Math.min(0.85, 0.35 + c * 0.2))
+  }
+  return best
+}
+
 // ────────────────────────── 推荐辅助 ──────────────────────────
 function hashJitter(seed) {
   let h = 2166136261
@@ -451,6 +503,7 @@ const mockApi = {
     const hintedCats = query ? detectCategories(query) : []
     const hintedAuthor = query ? detectAuthor(query) : null
     const minRating = min_rating === null || min_rating === '' || min_rating === undefined ? null : Number(min_rating)
+    const topics = query && m === 'hybrid' ? await ensureMockTopics() : null
 
     let pool = MOCK_BOOKS.filter((b) => {
       if (category && b.category !== category) return false
@@ -470,8 +523,14 @@ const mockApi = {
         const vec = vectorScore(book, tokens, hintedCats, hintedAuthor)
         const base = book.weighted_score / 5
         let score
-        if (m === 'hybrid') score = 0.65 * vec + 0.25 * kw + 0.10 * base
-        else score = 0.75 * kw + 0.25 * base
+        if (m === 'hybrid') {
+          const tag = topicMatch(book, query, tokens, topics)
+          score = 0.54 * vec + 0.21 * kw + 0.15 * tag + 0.10 * base
+          // 整词命中主题标签（如「家族与世代」）时保证排在前面
+          if (tag >= 1) score = Math.max(score, 0.7 + 0.1 * base)
+        } else {
+          score = 0.75 * kw + 0.25 * base
+        }
         return { book, score: Math.min(0.99, score) }
       })
       // 关键词模式下只保留真正命中的书；混合模式保留相似度靠前的书

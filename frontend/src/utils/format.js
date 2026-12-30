@@ -74,3 +74,17 @@ export function highlightParts(text, query) {
     .filter((part) => part !== '')
     .map((part) => ({ text: part, hit: lower.includes(part.toLowerCase()) }))
 }
+
+// 面向读者的错误文案：原因 + 下一步（不直接甩技术细节）
+export function friendlyError(err, action = '加载', suggestion = '请稍后重试') {
+  const status = Number(err?.status)
+  const raw = String(err?.message || '').trim()
+  let reason = ''
+  if (status === 404) reason = '没有找到对应的内容'
+  else if (status === 400 || status === 422) reason = '提交的内容不符合要求'
+  else if (status >= 500) reason = '服务暂时开小差了'
+  else if (/Failed to fetch|NetworkError|Load failed|fetch/i.test(raw)) reason = '暂时连不上服务'
+  else if (raw) reason = raw.replace(/[。.!！\s]+$/, '').slice(0, 60)
+  else reason = '服务暂时开小差了'
+  return `${action}没成功：${reason}，${suggestion}。`
+}

@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { Trophy, Star, Flame, AlertCircle } from 'lucide-vue-next'
 import * as api from '@/api/client'
 import { store, openBook } from '@/store/app'
-import { formatStar } from '@/utils/format'
+import { formatStar, friendlyError } from '@/utils/format'
 import BookCover from '@/components/BookCover.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -33,7 +33,7 @@ async function loadRankings() {
     })
     ranking.value = { loading: false, error: '', books: data.books || [] }
   } catch (err) {
-    ranking.value = { loading: false, error: err?.message || '榜单加载失败', books: [] }
+    ranking.value = { loading: false, error: friendlyError(err, '榜单加载', '请点下方按钮重新加载'), books: [] }
   }
 }
 

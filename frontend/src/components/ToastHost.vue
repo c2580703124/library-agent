@@ -4,9 +4,9 @@ import { store, hideToast } from '@/store/app'
 
 const iconMap = { success: CheckCircle2, error: AlertCircle, info: Info }
 const toneMap = {
-  success: 'border-brand-200 bg-brand-800 text-white',
-  error: 'border-danger-500/30 bg-danger-600 text-white',
-  info: 'border-ink/10 bg-ink text-white',
+  success: 'toast-success border-brand-200 bg-brand-800 text-white',
+  error: 'toast-error border-danger-500/30 bg-danger-600 text-white',
+  info: 'toast-info border-ink/10 bg-ink text-white',
 }
 </script>
 

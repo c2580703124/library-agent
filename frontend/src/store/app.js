@@ -16,6 +16,8 @@ export const store = reactive({
   recVersion: 0,
   // 全局图书详情弹层
   detailBookId: null,
+  // 触发详情的封面位置（点击书卡时记录，供弹层做 FLIP 放大动画）
+  detailOriginRect: null,
   toast: { visible: false, message: '', type: 'info', timer: null },
 })
 
@@ -108,12 +110,21 @@ export async function removeBookFromShelf(bookId) {
   return res
 }
 
-export function openBook(bookId) {
+export function openBook(bookId, originRect = null) {
+  store.detailOriginRect = originRect
+    ? {
+        left: originRect.left,
+        top: originRect.top,
+        width: originRect.width,
+        height: originRect.height,
+      }
+    : null
   store.detailBookId = Number(bookId)
 }
 
 export function closeBook() {
   store.detailBookId = null
+  store.detailOriginRect = null
 }
 
 export function showToast(message, type = 'info', duration = 2600) {

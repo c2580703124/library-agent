@@ -3,7 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { Plus, Check, Sparkles, Star } from 'lucide-vue-next'
 import BookCover from './BookCover.vue'
 import { store, addBookToShelf, openBook, showToast } from '@/store/app'
-import { formatStar, highlightParts } from '@/utils/format'
+import { formatStar, friendlyError, highlightParts } from '@/utils/format'
+import { categoryTheme } from '@/utils/category'
+import { withAlpha } from '@/utils/coverColor'
+import { createFlyHandle, flyHandleToShelf } from '@/utils/flyToShelf'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -18,7 +21,11 @@ const props = defineProps({
 
 const adding = ref(false)
 const justAdded = ref(false)
+const coverBtnRef = ref(null)
+const coverColor = ref('')
 const inShelf = computed(() => store.shelfIds.includes(Number(props.book.id)))
+const theme = computed(() => categoryTheme(props.book.category))
+const glowColor = computed(() => withAlpha(coverColor.value || theme.value.accent || '#2f7e6d', 0.46))
 
 const titleParts = computed(() => highlightParts(props.book.title, props.highlight))
 const metaParts = computed(() =>
@@ -29,27 +36,33 @@ watch(
   () => props.book.id,
   () => {
     justAdded.value = false
+    coverColor.value = ''
   },
 )
 
 async function add() {
   if (adding.value) return
   adding.value = true
+  // 先抓取封面位置与克隆体，成功加入后飞向侧栏「我的书架」（250ms）
+  const flyHandle = createFlyHandle(coverBtnRef.value)
   try {
     const res = await addBookToShelf(props.book.id, 'manual')
     if (res?.action === 'added') {
       justAdded.value = true
+      flyHandleToShelf(flyHandle)
       setTimeout(() => (justAdded.value = false), 1400)
     }
   } catch (err) {
-    showToast(err?.message || '加入书架失败，请稍后再试', 'error')
+    showToast(friendlyError(err, '加入书架', '请稍后再试'), 'error')
   } finally {
     adding.value = false
   }
 }
 
 function open() {
-  openBook(props.book.id)
+  // 把封面的屏幕位置交给详情弹层做 FLIP 共享元素放大
+  const rect = coverBtnRef.value?.getBoundingClientRect()
+  openBook(props.book.id, rect || null)
 }
 
 function onCardClick(e) {
@@ -60,11 +73,13 @@ function onCardClick(e) {
 
 <template>
   <article
-    class="group relative flex cursor-pointer flex-col rounded-card bg-paper-card p-4 shadow-card ring-1 ring-ink/5 transition duration-200 ease-smooth hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.995]"
+    class="book-card group relative flex cursor-pointer flex-col rounded-card bg-paper-card p-4 shadow-card ring-1 ring-ink/5 transition duration-200 ease-smooth hover:-translate-y-0.5 active:scale-[0.995]"
+    :style="{ '--glow': glowColor }"
     @click="onCardClick"
   >
     <div class="flex gap-3.5">
       <button
+        ref="coverBtnRef"
         type="button"
         class="relative shrink-0 self-start rounded-md"
         :aria-label="`查看《${book.title}》详情`"
@@ -75,10 +90,11 @@ function onCardClick(e) {
           size="sm"
           :eager="eager"
           class="transition-transform duration-300 ease-smooth group-hover:scale-[1.03]"
+          @cover-color="coverColor = $event"
         />
         <span
           v-if="badgeIndex"
-          class="absolute -right-2 -top-2 z-10 flex h-6 min-w-6 items-center justify-center rounded-full bg-brand-700 px-1 text-micro font-bold text-white shadow-md ring-2 ring-white"
+          class="absolute -right-2 -top-2 z-10 flex h-6 min-w-6 items-center justify-center rounded-full bg-brand-700 px-1 text-micro font-bold text-white shadow-md ring-2 ring-paper-card"
         >
           #{{ badgeIndex }}
         </span>
@@ -143,3 +159,10 @@ function onCardClick(e) {
     </div>
   </article>
 </template>
+
+<style scoped>
+/* 封面主色光晕：真实封面取色成功后 --glow 跟随主色，取色失败自动回落到类目色 */
+.book-card:hover {
+  box-shadow: 0 2px 6px rgba(31, 41, 51, 0.06), 0 18px 40px -18px var(--glow);
+}
+</style>

@@ -2,17 +2,27 @@
 import { computed, ref, watch } from 'vue'
 import { categoryTheme } from '@/utils/category'
 import { formatStar } from '@/utils/format'
+import { extractCoverColor } from '@/utils/coverColor'
 
 const props = defineProps({
   book: { type: Object, required: true },
-  // xxs: 榜单行 48 | xs: 相似书 56 | sm: 书卡 88 | shelf: 书架层板 84~96 | md: 96 | rank: 领奖台 108~120 | lg: 详情 120~136 | xl: 大封面
+  // xxs: 榜单行 48 | xs: 相似书 56 | sm: 书卡 88 | shelf: 书架层板 84~96 | md: 96 | rank: 领奖台 108~120 | lg: 详情 120~136 | featured: 今日书单 124~150 | xl: 大封面
   size: { type: String, default: 'sm' },
   // 首屏前几张封面用 eager + high，减少感知延迟（真实封面接入后生效）
   eager: { type: Boolean, default: false },
 })
 
+const emit = defineEmits(['cover-color'])
+
 const failed = ref(false)
 const loaded = ref(false)
+
+async function onImgLoad() {
+  loaded.value = true
+  // 真实封面加载成功 → 提取主色交给卡片光晕 / 详情色晕；失败自动回落到类目色
+  const color = await extractCoverColor(coverUrl.value)
+  if (color) emit('cover-color', color)
+}
 
 watch(
   () => props.book?.cover_url,
@@ -41,6 +51,8 @@ const sizeClass = computed(() => {
       return 'w-[108px] rounded-r-lg rounded-l-[3px] sm:w-[120px]'
     case 'lg':
       return 'w-[120px] rounded-r-xl rounded-l-[4px] sm:w-[136px]'
+    case 'featured':
+      return 'w-[124px] rounded-r-xl rounded-l-[4px] sm:w-[150px]'
     case 'xl':
       return 'w-44 rounded-r-2xl rounded-l-md sm:w-52'
     default:
@@ -58,6 +70,7 @@ const titleClass = computed(
       md: 'text-[14px] leading-[1.2]',
       rank: 'text-[15px] leading-[1.22]',
       lg: 'text-[17px] leading-[1.25]',
+      featured: 'text-[19px] leading-[1.25]',
       xl: 'text-xl leading-[1.3]',
     })[props.size] || 'text-[11.5px]',
 )
@@ -72,6 +85,7 @@ const authorClass = computed(
       md: 'text-[10px]',
       rank: 'text-[11px]',
       lg: 'text-xs',
+      featured: 'text-[13px]',
       xl: 'text-sm',
     })[props.size] || 'text-[8px]',
 )
@@ -86,11 +100,12 @@ const ratingClass = computed(
       md: 'text-[11px]',
       rank: 'text-[13px]',
       lg: 'text-sm',
+      featured: 'text-base',
       xl: 'text-base',
     })[props.size] || 'text-[9.5px]',
 )
 
-const brandClass = computed(() => (['md', 'rank', 'lg', 'xl'].includes(props.size) ? 'text-[9px]' : 'hidden'))
+const brandClass = computed(() => (['md', 'rank', 'lg', 'featured', 'xl'].includes(props.size) ? 'text-[9px]' : 'hidden'))
 
 const showFallback = computed(() => failed.value || !coverUrl.value)
 </script>
@@ -111,7 +126,7 @@ const showFallback = computed(() => failed.value || !coverUrl.value)
         decoding="async"
         class="h-full w-full object-cover transition-opacity duration-300 ease-smooth"
         :class="loaded ? 'opacity-100' : 'opacity-0'"
-        @load="loaded = true"
+        @load="onImgLoad"
         @error="failed = true"
       />
       <!-- 书脊立体阴影（真实封面也叠一层，保持“精装书”观感统一） -->
