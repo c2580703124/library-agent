@@ -17,6 +17,7 @@ import {
   Workflow,
 } from 'lucide-vue-next'
 import * as api from '@/api/client'
+import { friendlyError } from '@/utils/format'
 import CollapsibleSection from '@/components/CollapsibleSection.vue'
 
 const loading = ref(true)
@@ -29,7 +30,7 @@ async function load() {
   try {
     data.value = await api.getAnalytics()
   } catch (err) {
-    error.value = err?.message || '加载数据与算法统计失败'
+    error.value = friendlyError(err, '数据与算法加载', '请点下方按钮重新加载')
   } finally {
     loading.value = false
   }
@@ -156,39 +157,39 @@ const tools = [
       </section>
 
       <!-- ALS 评估高亮卡 -->
-      <section class="mt-4 overflow-hidden rounded-panel bg-gradient-to-br from-brand-800 via-brand-700 to-brand-600 p-5 text-white shadow-lift sm:p-6">
+      <section class="mt-4 overflow-hidden rounded-panel bg-[linear-gradient(135deg,#12322d_0%,#1a5046_52%,#1f6557_100%)] p-5 text-white shadow-lift sm:p-6">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p class="text-micro font-semibold uppercase tracking-[0.18em] text-brand-200">PySpark MLlib ALS · 模型评估</p>
+            <p class="text-micro font-semibold uppercase tracking-[0.18em] text-white/65">PySpark MLlib ALS · 模型评估</p>
             <h2 class="mt-1 font-serif text-[22px] font-bold">离线协同过滤评估结果</h2>
-            <p class="mt-1 text-caption text-brand-100/90">{{ data.engine }} · 生成于 {{ data.generated_at }}</p>
+            <p class="mt-1 text-caption text-white/75">{{ data.engine }} · 生成于 {{ data.generated_at }}</p>
           </div>
-          <span class="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-caption text-brand-50">
+          <span class="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-caption text-white">
             5 星制 · 评分范围 1.0 ~ 5.0
           </span>
         </div>
 
         <div class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div class="rounded-2xl border border-white/15 bg-white/10 p-4">
-            <p class="text-caption text-brand-100/80">RMSE（测试集）</p>
+            <p class="text-caption text-white/70">RMSE（测试集）</p>
             <p class="mt-1 font-serif text-[34px] font-bold leading-none tabular-nums">{{ fmt4(als.rmse) }}</p>
-            <p class="mt-2 text-caption text-brand-100/75">均方根误差 · 越低越好</p>
+            <p class="mt-2 text-caption text-white/60">均方根误差 · 越低越好</p>
           </div>
           <div class="rounded-2xl border border-white/15 bg-white/10 p-4">
-            <p class="text-caption text-brand-100/80">MAE（测试集）</p>
+            <p class="text-caption text-white/70">MAE（测试集）</p>
             <p class="mt-1 font-serif text-[34px] font-bold leading-none tabular-nums">{{ fmt4(als.mae) }}</p>
-            <p class="mt-2 text-caption text-brand-100/75">平均绝对误差 · 越低越好</p>
+            <p class="mt-2 text-caption text-white/60">平均绝对误差 · 越低越好</p>
           </div>
           <div class="rounded-2xl border border-white/15 bg-white/10 p-4">
-            <p class="text-caption text-brand-100/80">评估样本</p>
+            <p class="text-caption text-white/70">评估样本</p>
             <p class="mt-1 font-serif text-[34px] font-bold leading-none tabular-nums">
               {{ num(als.evaluated_test_rows) }}<span class="ml-1 text-sm font-normal">行</span>
             </p>
-            <p class="mt-2 text-caption text-brand-100/75">test 共 {{ num(data.test_ratings) }} 行 · coldStart={{ als.cold_start_strategy }}</p>
+            <p class="mt-2 text-caption text-white/60">test 共 {{ num(data.test_ratings) }} 行 · coldStart={{ als.cold_start_strategy }}</p>
           </div>
           <div class="rounded-2xl border border-white/15 bg-white/10 p-4">
-            <p class="text-caption text-brand-100/80">模型参数</p>
-            <ul class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-caption text-brand-100/85">
+            <p class="text-caption text-white/70">模型参数</p>
+            <ul class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-caption text-white/80">
               <li>rank <strong class="ml-1 text-white">{{ als.rank }}</strong></li>
               <li>maxIter <strong class="ml-1 text-white">{{ als.max_iter }}</strong></li>
               <li>regParam <strong class="ml-1 text-white">{{ als.reg_param }}</strong></li>
@@ -197,7 +198,7 @@ const tools = [
           </div>
         </div>
 
-        <p class="mt-4 text-caption leading-relaxed text-brand-100/80">
+        <p class="mt-4 text-caption leading-relaxed text-white/70">
           评估方式：以 train（{{ num(data.train_ratings) }} 行，{{ trainShare }}%）训练 ALS，在 test（{{ num(data.test_ratings) }} 行）上预测并计算
           RMSE / MAE；离线推荐按预测星级排序取 Top-30，再与在线向量、类目偏好按下方融合公式合并。
         </p>
@@ -208,7 +209,7 @@ const tools = [
         <CollapsibleSection
           title="类目分布"
           :badge="`${data.category_distribution.length} 个主类目`"
-          subtitle="书量 + 该类平均星级（按书量降序；26 类为官方主类目）"
+          subtitle="书量 + 该类平均星级（按书量降序；26 个契约主类目中，影视音乐为非图书专属，纯图书实际 25 类）"
           :icon="Layers"
           :default-open="true"
         >

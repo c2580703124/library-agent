@@ -1,4 +1,6 @@
-// 26 个官方主类目（与 shared/constants.py、docs/01-data-schema.md 完全一致，顺序即书量降序）
+// 图书筛选实际使用的 25 个主类目（v2.1 数据口径）
+// 契约里的一级主类目共 26 个，其中「影视音乐」只出现在非图书记录（VCD/CD）上，
+// 2,025 本纯图书里为 0 本，因此筛选面板不再展示它；CATEGORY_THEME 仍保留其配色兜底。
 export const ALL_CATEGORIES = [
   '编程',
   '青春文学',
@@ -21,7 +23,6 @@ export const ALL_CATEGORIES = [
   '人际沟通',
   '科普',
   '诗歌',
-  '影视音乐',
   '悬疑惊悚',
   '社会文化',
   '家庭教育',
@@ -32,6 +33,7 @@ export const ALL_CATEGORIES = [
 export const FEATURED_CATEGORIES = ALL_CATEGORIES.slice(0, 8)
 
 // 每个类目一套精装书封配色（封面加载失败时的兜底样式，也用于类目标签点缀）
+// 保留 26 套（含影视音乐），仅用于配色兜底，不参与筛选
 // from/to 为封面渐变两端色，ink 为封面文字色，accent 为书脊/花纹点缀色
 export const CATEGORY_THEME = {
   编程: { from: '#1e3a5f', to: '#0f2038', ink: '#e8f1fb', accent: '#5aa9e6', soft: '#e3edf8', text: '#1e4b78' },

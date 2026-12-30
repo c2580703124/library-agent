@@ -3,11 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1513" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
       content="拾页 · 智能图书馆 —— 让 AI 导读员帮你找书、挑书、收书，在馆藏里找到下一本想读的书。"
     />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>拾页 · 智能图书馆</title>
+    <script>
+      // 首帧前应用主题，避免深色模式闪白
+      (function () {
+        try {
+          var saved = localStorage.getItem('library-agent.theme')
+          var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches
+          document.documentElement.classList.add(dark ? 'dark' : 'light')
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>
