@@ -1,9 +1,10 @@
 """Synchronous, read-only BookSearchEngine. Instantiate once per backend process."""
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from contextvars import ContextVar
 import logging
 import os
 import re
+from threading import Lock
 import unicodedata
 from zipfile import BadZipFile
 
@@ -108,6 +109,9 @@ class BookSearchEngine:
             self._edition_keys[i] = (norm(title), author) if author else i
         self._topics = {norm(t): t for t in self._detail_tags.by_standard} if self._detail_tags else {}
         self._mode = ContextVar("book_search_mode", default="keyword")
+        self._query_cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self._query_cache_lock = Lock()
+        self._query_cache_size = 128
         self.vectors_loaded = False
         self.vector_count = 0
         self._vectors, self._index = None, {}
@@ -135,11 +139,26 @@ class BookSearchEngine:
     def _query(self, text):
         if not self.vectors_loaded or not text.strip() or not emb.api_key():
             return None
+        key = " ".join(text.split())[:emb.MAX_INPUT_CHARS]
+        if not key:
+            return None
+        with self._query_cache_lock:
+            cached = self._query_cache.get(key)
+            if cached is not None:
+                self._query_cache.move_to_end(key)
+                return cached
         try:
-            return emb.query_vector(text)
+            vec = emb.query_vector(key)
         except BAD_VECTOR as exc:
             log.warning("Query embedding unavailable (%s). Using local retrieval.", type(exc).__name__)
             return None
+        if vec is not None:
+            with self._query_cache_lock:
+                self._query_cache[key] = vec
+                self._query_cache.move_to_end(key)
+                while len(self._query_cache) > self._query_cache_size:
+                    self._query_cache.popitem(last=False)
+        return vec
 
     def _interest(self, shelf, queries):
         if not self.vectors_loaded:
