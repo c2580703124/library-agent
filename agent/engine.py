@@ -24,6 +24,8 @@ from .tools import TOOLS, execute_tool
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
+DEFAULT_REASONING_EFFORT = "high"
+_REASONING_EFFORTS = {"none", "low", "high", "max"}
 FALLBACK_REPLY = (
     "AI 导读服务暂时繁忙，请稍后再试，或先使用顶部搜索框查找图书。"
 )
@@ -110,6 +112,15 @@ def _model_name() -> str:
         os.getenv("DEEPSEEK_MODEL", "").strip()
         or DEFAULT_DEEPSEEK_MODEL
     )
+
+def _reasoning_effort() -> str:
+    value = os.getenv(
+        "DEEPSEEK_REASONING_EFFORT",
+        DEFAULT_REASONING_EFFORT,
+    ).strip().lower()
+    if value not in _REASONING_EFFORTS:
+        return DEFAULT_REASONING_EFFORT
+    return value
 
 
 def _empty_result(used_profile: bool) -> dict[str, Any]:
@@ -202,9 +213,12 @@ def _call_model(
     use_tools: bool,
 ) -> Any:
     kwargs: dict[str, Any] = {"model": model, "messages": messages}
+    kwargs["reasoning_effort"] = _reasoning_effort()
+
     if use_tools:
         kwargs["tools"] = TOOLS
         kwargs["tool_choice"] = "auto"
+
     return client.chat.completions.create(**kwargs)
 
 
