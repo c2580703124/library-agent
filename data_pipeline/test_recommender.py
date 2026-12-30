@@ -236,6 +236,204 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(all(0 < value <= 1 for value, label in both.values()))
         self.assertEqual(index.scores([], []), {})
 
+    def test_new_user_sci_fi_search_and_shelf_prioritize_the_theme(self):
+        engine = self.engine
+        index = engine._detail_tags
+        shelf, queries = [332], ["科幻"]
+        focus = set(index.by_standard["科幻小说"]) - set(shelf)
+        with patch.object(engine, "_confirmed_focus", return_value=("", set())):
+            previous = engine.recommend_for_user(999999, None, shelf, queries, limit=12)
+        current = engine.recommend_for_user(999999, None, shelf, queries, limit=12)
+        ids = [b["id"] for b in current["books"]]
+        self.assertEqual(set(ids[:len(focus)]), focus)
+        self.assertEqual(len(ids), 12)
+        self.assertNotIn(332, ids)
+        self.assertEqual(current["strategy"], previous["strategy"])
+        self.assertEqual(current["profile_summary"], previous["profile_summary"])
+        self.assertEqual([i for i in ids if i not in focus],
+                         [b["id"] for b in previous["books"] if b["id"] not in focus][:12-len(focus)])
+        self.assertTrue(all("科幻小说" in b["reason"] for b in current["books"][:len(focus)]))
+        more = engine.recommend_for_user(999999, None, shelf, queries, limit=12, exclude_ids=set(ids))
+        self.assertTrue(set(ids).isdisjoint(b["id"] for b in more["books"]))
+
+        _, hard = engine._confirmed_focus(shelf, "硬科幻")
+        self.assertIn(333, hard)
+        self.assertNotIn(1125, hard)
+        for uid, saved, recent in [
+            (865, shelf, queries), (None, [], queries), (None, [1399], queries),
+            (None, shelf, ["编程", "科幻"]), (None, shelf, ["不要科幻"]), (None, shelf, []),
+            (None, [1399], ["三体"]), (None, shelf, ["不要三体"]), (None, shelf, ["西游记"]),
+        ]:
+            with patch.object(engine, "_confirmed_focus", return_value=("", set())):
+                baseline = engine.recommend_for_user(999999, uid, saved, recent)
+            self.assertEqual(engine.recommend_for_user(999999, uid, saved, recent), baseline)
+
+    def test_sci_fi_title_and_related_saved_book_trigger_theme_priority(self):
+        engine = self.engine
+        sci_fi = set(engine._detail_tags.by_standard["科幻小说"])
+        for saved_id in (332, 333):
+            with self.subTest(saved_id=saved_id):
+                result = engine.recommend_for_user(999999, None, [saved_id], ["三体"], limit=12)
+                expected = sci_fi - {saved_id}
+                ids = [book["id"] for book in result["books"]]
+                self.assertEqual(set(ids[:len(expected)]), expected)
+                self.assertNotIn(saved_id, ids)
+                self.assertIn(334, ids[:len(expected)])
+                self.assertEqual(result["profile_summary"]["recent_queries"], ["三体"])
+
+    def test_every_stocked_category_and_standard_topic_can_be_confirmed(self):
+        engine = self.engine
+        for category in BOOK_CATEGORIES:
+            pool = {i for i, b in engine._books.items() if b["category"] == category}
+            if pool:
+                with self.subTest(category=category):
+                    self.assertEqual(engine._confirmed_focus([min(pool)], category), (category, pool))
+        for topic, ids in engine._detail_tags.by_standard.items():
+            with self.subTest(topic=topic):
+                self.assertEqual(engine._confirmed_focus(ids[:1], topic), (topic, set(ids)))
+
+    def test_confirmed_interest_matches_titles_terms_and_fine_tags(self):
+        engine = self.engine
+        tags = engine._detail_tags
+        for saved, query, expected in [
+            (1, "推荐几本编程类的书", "编程"), (1, "PYTHON", "Python开发"),
+            (171, "《Python基础教程》", "Python开发"), (127, "Java编程思想", "Java开发"),
+            (73, "C语言程序设计", "C语言开发"), (839, "嫌疑人", "侦探推理"),
+            (1660, "算法", "数据结构与算法"), (1759, "价值投资", "价值投资"),
+            (1526, "白夜行", "侦探推理"), (1526, "推理小说", "推理"),
+            (340, "三国演义", "历史叙事"), (1698, "红楼梦", "古典文学"),
+            (893, "武侠", "武侠江湖"), (332, "科学幻想", "科幻小说"),
+            (81, "本格推理", "本格推理"),
+        ]:
+            with self.subTest(query=query):
+                if expected in BOOK_CATEGORIES:
+                    pool = {i for i, b in engine._books.items() if b["category"] == expected}
+                elif expected in tags.by_standard:
+                    pool = set(tags.by_standard[expected])
+                else:
+                    pool = set(tags.by_tag[expected])
+                self.assertEqual(engine._confirmed_focus([saved], query), (expected, pool))
+                result = engine.recommend_for_user(99, None, [saved], [query])
+                ids = [b["id"] for b in result["books"]]
+                self.assertEqual(len(set(ids)), 12)
+                self.assertNotIn(saved, ids)
+                self.assertEqual(sum(i in pool for i in ids), min(12, len(pool) - 1))
+                self.assertIn(expected, result["books"][0]["reason"])
+
+    def test_focus_respects_latest_query_conflicts_and_exclusions(self):
+        engine = self.engine
+        for saved in (112, 116):
+            _, matches = engine._confirmed_focus([saved], "JavaScript")
+            self.assertEqual(matches, {116, *engine._detail_tags.by_tag["javascript"]})
+        for i, q in [(1, "Java"), (1, "JavaScript"), (112, "Java"), (81, "变格推理"), (332, "软科幻"),
+                     (332, "不喜欢科幻"), (1, "不要编程"), (1, "不要Python"),
+                     (1, "Java和Python"), (332, "三国演义")]:
+            with self.subTest(query=q):
+                self.assertEqual(engine._confirmed_focus([i], q), ("", set()))
+        self.assertEqual(engine._title_matches("嫌疑人", [1526]), set())
+        self.assertEqual(engine._title_matches("Python基", [171]), set())
+        self.assertEqual(engine._title_matches("白夜", [1526]), set())
+        shelf, recent = [332, 1], ["Python", "科幻"]
+        previous = set()
+        for batch in range(3):
+            result = engine.recommend_for_user(99, None, shelf, recent, exclude_ids=previous)
+            ids = {b["id"] for b in result["books"]}
+            self.assertEqual(len(ids), 12)
+            self.assertTrue(ids.isdisjoint(previous | set(shelf)))
+            python = ids.intersection(engine._detail_tags.by_standard["Python开发"])
+            if batch == 0:
+                self.assertIn(result["books"][0]["id"], python)
+                self.assertTrue(ids.intersection(engine._detail_tags.by_standard["科幻小说"]))
+            else:
+                self.assertTrue(python)
+                self.assertTrue(ids.intersection(engine._detail_tags.by_standard["科幻小说"]))
+                self.assertTrue(all("搜索和收藏" not in b["reason"] for b in result["books"]))
+            previous.update(ids)
+        with patch.object(engine, "_detail_tags", None):
+            books = engine.recommend_for_user(99, None, [1526], ["推理"])["books"]
+            self.assertTrue(all(b["category"] == "推理" for b in books))
+            self.assertEqual(engine._confirmed_focus([1], "Python"), ("", set()))
+
+    def test_latest_title_cannot_take_over_a_mixed_shelf_on_first_load_or_reload(self):
+        engine = self.engine
+        shelf = [73, 333, 340, 839, 1399]
+        queries = ["活着", "三国演义", "嫌疑人", "c语言", "三体"]
+        seen = set()
+        for page in range(3):
+            result = engine.recommend_for_user(4, None, shelf, queries, exclude_ids=seen)
+            rows = result["books"]
+            ids = {b["id"] for b in rows}
+            self.assertEqual(len(ids), 12)
+            self.assertTrue(ids.isdisjoint(seen | set(shelf)))
+            reasons = [b["reason"] for b in rows]
+            if page == 0:
+                self.assertIn("命运与悲剧", reasons[0])
+            self.assertLess(sum("命运与悲剧" in r for r in reasons), 6)
+            for topic in ("侦探推理", "C语言开发", "历史叙事", "科幻小说"):
+                self.assertTrue(any(topic in r for r in reasons), (page, reasons))
+            seen.update(ids)
+
+    def test_refresh_balances_whole_shelf_and_keeps_discovery_slots(self):
+        engine = self.engine
+        shelf = [73, 333, 340, 839]
+        queries = ["嫌疑人", "三体", "C语言"]
+        first = engine.recommend_for_user(4, None, shelf, queries)
+        seen = {b["id"] for b in first["books"]}
+        for _ in range(2):
+            result = engine.recommend_for_user(4, None, shelf, queries, exclude_ids=seen)
+            self.assertEqual(result["profile_summary"], first["profile_summary"])
+            books = result["books"]
+            ids = {b["id"] for b in books}
+            self.assertEqual(len(ids), 12)
+            self.assertTrue(ids.isdisjoint(seen | set(shelf)))
+            for topic in ("科幻小说", "C语言开发", "历史叙事", "侦探推理"):
+                self.assertTrue(ids.intersection(engine._detail_tags.by_standard[topic]))
+            self.assertEqual(sum(b["reason"].startswith("根据你的书架") for b in books), 8)
+            seen.update(ids)
+        self.assertEqual(first, engine.recommend_for_user(4, None, shelf, queries))
+
+    def test_refresh_weights_repeat_interests_and_respects_historical_als(self):
+        engine = self.engine
+        shelf = [1526, 839, 1]
+        for account, slots in ((None, 8), (865, 4)):
+            first = engine.recommend_for_user(1, account, shelf, [])
+            seen = {b["id"] for b in first["books"]}
+            more = engine.recommend_for_user(1, account, shelf, [], exclude_ids=seen)
+            picks = [b["reason"] for b in more["books"] if b["reason"].startswith("根据你的书架")]
+            self.assertEqual(len(picks), slots)
+            self.assertGreater(sum("侦探推理" in reason for reason in picks),
+                               sum("Python开发" in reason for reason in picks))
+            self.assertTrue(seen.isdisjoint(b["id"] for b in more["books"]))
+        # Excluding training ratings for offline evaluation is not a page refresh.
+        with patch.object(engine, "_mix_refresh", side_effect=AssertionError("unexpected refresh")):
+            engine.recommend_for_user(1, 865, shelf, [], exclude_ids=set(shelf) | {333})
+
+    def test_refresh_skips_same_author_editions_but_keeps_sequels(self):
+        engine = self.engine
+        self.assertEqual(engine._edition_keys[69], engine._edition_keys[71])
+        self.assertEqual(len({engine._edition_keys[i] for i in (332, 333, 334)}), 3)
+        available = {69, 71, 332, 334}
+        for shown in (set(), {69}):
+            excluded = (set(engine._books) - available) | shown
+            more = engine.recommend_for_user(4, None, [333], ["三体"], 12, excluded)
+            ids = {b["id"] for b in more["books"]}
+            self.assertTrue({332, 334} <= ids)
+            self.assertEqual(len(ids & {69, 71}), 0 if shown else 1)
+
+    def test_refresh_fills_after_exhaustion_without_duplicates(self):
+        engine = self.engine
+        first = engine.recommend_for_user(4, None, [332], ["三体"])
+        seen = {b["id"] for b in first["books"]}
+        self.assertTrue(set(engine._detail_tags.by_standard["科幻小说"]) <= seen | {332})
+        for size in (1, 5, 12, 30):
+            more = engine.recommend_for_user(4, None, [332], ["三体"], size, seen)
+            ids = {b["id"] for b in more["books"]}
+            self.assertEqual(len(ids), size)
+            self.assertTrue(ids.isdisjoint(seen | {332}))
+            seen.update(ids)
+        last = engine.recommend_for_user(4, None, [332], ["三体"], 12, set(engine._books) - {333, 1})
+        self.assertEqual({b["id"] for b in last["books"]}, {333, 1})
+
     def test_new_user_als_fold_in_uses_only_the_shelf(self):
         engine = self.engine
         index = engine._candidates

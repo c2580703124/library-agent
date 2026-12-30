@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from .standard_topics import book_topics, match_topics
+from .standard_topics import book_topics, exact_topics, match_topics
 
 TAG_FILE = "book_detail_tags.json"
 TOPIC = re.compile(r"科幻|奇幻|武侠|推理|悬疑|言情|历史|冒险|编程|心理|投资|文学|哲学|经济|传记")
@@ -88,6 +88,32 @@ class DetailTagIndex:
         for book, labels in self.standard.items():
             for label in labels:
                 self.by_standard[label].append(book)
+
+    def title_topic(self, book, title):
+        """Use the title to reinforce topics supported by the book's own fine tags."""
+        tags = self.by_book[book]
+        votes = Counter(topic for tag in tags for topic in match_topics(tag))
+        in_title = match_topics(title)
+        # e.g. 演义 in 三国演义 reinforces 历史演义 over the format 章回体.
+        linked = {topic for tag in tags if any(tag[j:j+2] in title for j in range(len(tag)-1))
+                  for topic in exact_topics(tag)}
+        first = match_topics(tags[0])
+        return max(votes, key=lambda t: (t in in_title, votes[t], t in linked, t in first,
+                                         len(self.by_standard[t]), t), default="")
+
+    def query_topic(self, query):
+        """Resolve one unambiguous topic or fine tag, without widening specific subgenres."""
+        tag = normalize_tag(canonical_tag(TOPIC_ALIASES.get(query, query)))
+        if any(tag in group for group in CONTRASTS):
+            return tag, self.by_tag.get(tag, ())
+        matches = exact_topics(tag)
+        # Short topic names such as Python include books tagged Python编程 too.
+        # A more specific tag such as JavaScript must not expand to all Web books.
+        if tag in self.by_tag and not (len(matches) == 1 and tag in normalize_tag(matches[0])):
+            return tag, self.by_tag[tag]
+        if len(matches) == 1:
+            return matches[0], self.by_standard.get(matches[0], ())
+        return "", ()
 
     @staticmethod
     def _credit(matches, books, score, evidence):
