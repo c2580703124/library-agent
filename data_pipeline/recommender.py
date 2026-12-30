@@ -1,5 +1,5 @@
 """Synchronous, read-only BookSearchEngine. Instantiate once per backend process."""
-from collections import Counter, OrderedDict
+from collections import Counter, OrderedDict, defaultdict
 from contextvars import ContextVar
 import logging
 import os
@@ -93,6 +93,21 @@ class BookSearchEngine:
                 log.warning("Detail tags unavailable (%s). Using category preferences.", type(exc).__name__)
         self._fields = {i: tuple(norm(book[key]) for key in ("title", "author", "category", "summary"))
                         for i, book in self._books.items()}
+        self._categories = defaultdict(set)
+        self._titles = defaultdict(set)
+        self._edition_keys = {}
+        for i, book in self._books.items():
+            self._categories[norm(book["category"])].add(i)
+            self._titles[self._fields[i][0]].add(i)
+            # Allow edition-free searches, e.g. 三国演义（全二册）.
+            base = re.sub(r"[（(][^()（）]*(?:册|版)[）)]\s*$", "", book["title"])
+            self._titles[norm(base)].add(i)
+            # Collapse explicit edition suffixes only with a matching author.
+            # Preserve volume numbers and sequels when rotating the homepage.
+            title = re.sub(r"[（(][^()（）]*版[）)]\s*$", "", book["title"])
+            author = norm(re.sub(r"^\[[^\]]{1,6}\]\s*", "", book["author"] or ""))
+            self._edition_keys[i] = (norm(title), author) if author else i
+        self._topics = {norm(t): t for t in self._detail_tags.by_standard} if self._detail_tags else {}
         self._mode = ContextVar("book_search_mode", default="keyword")
         self._query_cache: OrderedDict[str, np.ndarray] = OrderedDict()
         self._query_cache_lock = Lock()
@@ -225,6 +240,116 @@ class BookSearchEngine:
         candidates.sort(key=lambda b: (-b[primary], -b[secondary], b["id"]))
         return [card(book) for book in candidates[:max(limit, 0)]]
 
+    def _title_matches(self, query, shelf):
+        if query in self._titles:
+            return self._titles[query]
+        # A shortened title is strong evidence only when it identifies a unique
+        # saved book. Never expand arbitrary fragments or ambiguous prefixes.
+        if len(query) >= 3 and any(self._fields[i][0].startswith(query) for i in shelf):
+            matches = {i for i, fields in self._fields.items() if fields[0].startswith(query)}
+            if len(matches) == 1:
+                return matches
+        return set()
+
+    def _confirmed_focus(self, shelf, latest_query):
+        """Only promote a concrete search intent independently supported by the shelf."""
+        query = norm(latest_query)
+        tags = self._detail_tags
+        if not query:
+            return "", set()
+        if query not in self._titles and query not in self._categories and query not in self._topics:
+            query = re.sub(r"^(?:请|帮我|给我|我想看|想看|推荐|一些|几本|关于)+", "", query)
+            if query not in self._titles and not (tags and query in tags.by_tag):
+                query = re.sub(r"(?:类的|的|类)?(?:书籍|图书|书)$|类$", "", query)
+            if query.endswith("小说") and query not in self._categories and query not in self._topics:
+                base = query[:-2]
+                if base in self._categories or (tags and query not in tags.by_tag and tags.query_topic(base)[1]):
+                    query = base
+        if query in self._categories:
+            ids = self._categories[query]
+            label = self._books[next(iter(ids))]["category"]
+        elif not tags:
+            return "", set()
+        elif query in self._topics:
+            label = self._topics[query]
+            ids = tags.by_standard[label]
+        else:
+            label, ids = tags.query_topic(query)
+            titles = self._title_matches(query, shelf)
+            if titles:
+                # A subject may also be a book title (JavaScript, 机器学习).
+                # Prefer the explicit term over incidental themes in that book.
+                saved = titles.intersection(shelf)
+                if len(ids) > 1:
+                    ids = set(ids) | titles
+                else:
+                    labels = {tags.title_topic(i, self._fields[i][0]) for i in saved or titles}
+                    if len(labels) != 1:
+                        return "", set()
+                    label = labels.pop()
+                    ids = tags.by_standard.get(label, ())
+        pool = set(ids)
+        return (label, pool) if not pool.isdisjoint(shelf) else ("", set())
+
+    def _shelf_interests(self, shelf):
+        """Give each saved book one vote, regardless of how many tags it has."""
+        votes, pools = Counter(), {}
+        tags = self._detail_tags
+        for i in shelf:
+            topic = tags.title_topic(i, self._fields[i][0]) if tags else ""
+            label = topic or self._books[i]["category"]
+            votes[label] += 1
+            if label not in pools:
+                pools[label] = set(tags.by_standard[topic]) if topic else self._categories[norm(label)]
+        return votes, pools
+
+    @staticmethod
+    def _mix_refresh(ranked, limit, votes, pools, shown, has_history, categories, detail_scores):
+        """Interleave shelf interests with discoveries from the original fusion ranking."""
+        size = min(limit, len(ranked))
+        if size <= 0:
+            return []
+        # Readers with a trained profile get more slots from their rating history.
+        budget = (size * (1 if has_history else 2) + 2) // 3
+        exposure = {t: len(ids & shown) / size for t, ids in pools.items()}
+        queues = {}
+        for topic, ids in pools.items():
+            matches = [row for row in reversed(ranked) if row[2]["id"] in ids]
+            if matches:
+                queues[topic] = matches
+        selected, used = [], set()
+        while queues and len(selected) < budget:
+            # Prefer frequent interests that haven't already filled previous batches.
+            topic = max(queues, key=lambda t: (votes[t] / (1 + exposure[t]), queues[t][-1][0], t))
+            row = queues[topic].pop()
+            if not queues[topic]:
+                del queues[topic]
+            score, kw, book, _ = row
+            if book["id"] in used:
+                continue
+            used.add(book["id"])
+            exposure[topic] += 1
+            selected.append((score, kw, book, f"根据你的书架推荐「{topic}」相关作品"))
+
+        # Explore adjacent interests without forcing weak matches from the long tail.
+        if not selected:
+            return ranked[:size]
+        remaining = [r for r in ranked if r[2]["id"] not in used]
+        window = remaining[:2 * size]
+        if not has_history:
+            familiar = set().union(*pools.values())
+
+            def discovery_order(row):
+                book = row[2]
+                related = book["id"] in detail_scores or book["category"] in categories
+                return (not related, book["id"] in familiar)
+
+            window.sort(key=discovery_order)
+        discoveries = iter(window)
+        # Space the shelf picks evenly, filling gaps from the fusion ranking.
+        slots = {n * size // len(selected): row for n, row in enumerate(selected)}
+        return [slots[j] if j in slots else next(discoveries) for j in range(size)]
+
     def recommend_for_user(
         self,
         user_id: int,
@@ -234,9 +359,23 @@ class BookSearchEngine:
         limit: int = 12,
         exclude_ids: set[int] | None = None,
     ) -> dict:
-        blocked = set(shelf_book_ids) | set(exclude_ids or ())
+        excluded = set(exclude_ids or ())
+        blocked = set(shelf_book_ids) | excluded
         shelf = [i for i in dict.fromkeys(shelf_book_ids) if i in self._books]
         queries = [q.strip() for q in recent_queries if q.strip()][:5]
+        # The homepage sends previously displayed IDs. Offline evaluation instead
+        # excludes the entire training history, including the shelf, on its first page.
+        shown = (excluded & self._books.keys()) - set(shelf)
+        refresh = bool(shown and shelf and (queries or not excluded.issuperset(shelf)))
+        # A first page can already have a varied shelf. Treat its latest confirmed
+        # search as one extra vote rather than a filter on the entire ranking.
+        votes, pools = Counter(), {}
+        if refresh or (dataset_user_id is None and not excluded and len(shelf) > 1):
+            votes, pools = self._shelf_interests(shelf)
+        mix_interests = refresh or len(pools) > 1
+        if mix_interests:
+            seen_works = {self._edition_keys[i] for i in shown.union(shelf)}
+            blocked.update(i for i, key in self._edition_keys.items() if key in seen_works)
         categories = Counter(self._books[i]["category"] for i in shelf)
         implicit, coread = self._candidates.for_user(dataset_user_id, shelf) if self._candidates else ({}, {})
         als = load_als(self._db_path, dataset_user_id) if (
@@ -273,6 +412,18 @@ class BookSearchEngine:
             extra = sorted((i for i in detail_scores if i not in blocked and i not in recalled),
                            key=lambda i: (-detail_scores[i][0], -self._books[i]["weighted_score"], i))
             recalled.update(extra[:TAG_CANDIDATE_LIMIT])
+        focus_label, focus_ids = "", set()
+        if not refresh and dataset_user_id is None and shelf and queries:
+            focus_label, focus_ids = self._confirmed_focus(shelf, queries[0])
+            if mix_interests and focus_ids:
+                votes[focus_label] += 1
+                pools[focus_label] = focus_ids
+                focus_ids = set()
+            else:
+                recalled.update(focus_ids - blocked)
+        if mix_interests:
+            for ids in pools.values():
+                recalled.update(ids - blocked)
         candidates = sorted(recalled) if len(recalled) >= max(limit, 1) else self._books
         tag_share = TAG_SHARE if any(i in detail_scores and i not in blocked for i in candidates) else 0.
         ranked = []
@@ -318,7 +469,17 @@ class BookSearchEngine:
                     reason = f"匹配你的主题偏好「{tag}」"
             elif kw > 0:
                 reason = f"匹配近期搜索「{hint[:30]}」"
+            if book_id in focus_ids:
+                reason = f"匹配你搜索和收藏的主题「{focus_label}」"
             ranked.append((sum(contributions), kw, book, reason))
-        ranked.sort(key=lambda row: (-row[0], -row[1], -row[2]["rating_count"], row[2]["id"]))
+        # Only single-interest shelves use a hard first-page priority.
+        ranked.sort(key=lambda row: (row[2]["id"] not in focus_ids, -row[0], -row[1],
+                                     -row[2]["rating_count"], row[2]["id"]))
+        if mix_interests:
+            distinct = {}
+            for row in ranked:
+                distinct.setdefault(self._edition_keys[row[2]["id"]], row)
+            ranked = self._mix_refresh(list(distinct.values()), limit, votes, pools, shown, has_offline_als,
+                                       categories, detail_scores)
         return dict(strategy=strategy, profile_summary=profile,
                     books=[card(book, score, reason) for score, _, book, reason in ranked[:max(limit, 0)]])
