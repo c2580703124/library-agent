@@ -10,23 +10,35 @@ import {
   MousePointerClick,
   Bot,
   LayoutGrid,
-  Library,
+  LibraryBig,
   X,
   Star,
 } from 'lucide-vue-next'
 import * as api from '@/api/client'
 import { store, currentUser, openBook, removeBookFromShelf, showToast } from '@/store/app'
-import { SHELF_SOURCE_META } from '@/utils/category'
-import { formatStar } from '@/utils/format'
+import { SHELF_SOURCE_META, categoryTheme } from '@/utils/category'
+import { formatStar, friendlyError } from '@/utils/format'
 import BookCover from '@/components/BookCover.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import ReadingComposition from '@/components/ReadingComposition.vue'
 
 const VIEW_KEY = 'library-agent.shelfView'
 const me = computed(() => currentUser())
 const shelf = ref({ loading: true, error: '', items: [], total: 0 })
 const filter = ref('all')
 const removingId = ref(null)
-const viewMode = ref(localStorage.getItem(VIEW_KEY) === 'shelf' ? 'shelf' : 'grid')
+const pullingId = ref(null)
+
+function initialView() {
+  try {
+    const saved = localStorage.getItem(VIEW_KEY)
+    if (saved === 'spine' || saved === 'shelf') return 'spine'
+  } catch {
+    /* ignore */
+  }
+  return 'grid'
+}
+const viewMode = ref(initialView())
 
 // 来源只用一个色点区分，不再用带边框的彩色 pill
 const sourceDot = {
@@ -45,12 +57,48 @@ const filtered = computed(() =>
   filter.value === 'all' ? shelf.value.items : shelf.value.items.filter((it) => it.source === filter.value),
 )
 
-// 层板视图：每 4 本一组立在一层板上
-const shelfRows = computed(() => {
+// 书脊视图：每层 14 本立在层板上（按桌面端宽度设计）
+const SPINES_PER_ROW = 14
+const spineRows = computed(() => {
   const rows = []
-  for (let i = 0; i < filtered.value.length; i += 4) rows.push(filtered.value.slice(i, i + 4))
+  for (let i = 0; i < filtered.value.length; i += SPINES_PER_ROW) {
+    rows.push(filtered.value.slice(i, i + SPINES_PER_ROW))
+  }
   return rows
 })
+
+// 书脊宽度 / 高度按书 id 做确定性变化，看起来像真的高低错落
+function spineMetrics(book) {
+  const id = Number(book?.id) || 1
+  return { w: 34 + ((id * 7) % 11), h: 214 + ((id * 13) % 34) }
+}
+
+function spineStyle(book) {
+  const theme = categoryTheme(book?.category)
+  const m = spineMetrics(book)
+  return {
+    width: `${m.w}px`,
+    height: `${m.h}px`,
+    color: theme.ink,
+    '--spine-accent': theme.accent,
+    background: `linear-gradient(90deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 24%, rgba(0,0,0,0.10) 76%, rgba(0,0,0,0.30)), linear-gradient(180deg, ${theme.from}, ${theme.to})`,
+    boxShadow: `inset 2px 0 0 rgba(255,255,255,0.12), inset -2px 0 3px rgba(0,0,0,0.28), 2px 5px 9px -3px ${theme.to}55`,
+  }
+}
+
+function spineTitle(title) {
+  const t = String(title || '')
+  return t.length > 10 ? `${t.slice(0, 10)}…` : t
+}
+
+// 点击书脊：先「抽出」一下，再由右侧抽屉接管（详情打开时自带翻页音效）
+function pullBook(item) {
+  pullingId.value = item.book_id
+  openBook(item.book.id)
+  setTimeout(() => {
+    if (pullingId.value === item.book_id) pullingId.value = null
+  }, 620)
+}
 
 const filterTabs = computed(() => [
   { key: 'all', label: '全部藏书', count: counts.value.all, dot: 'bg-ink/40', icon: Bookmark },
@@ -62,7 +110,11 @@ const filterTabs = computed(() => [
 function setView(mode) {
   if (viewMode.value === mode) return
   viewMode.value = mode
-  localStorage.setItem(VIEW_KEY, mode)
+  try {
+    localStorage.setItem(VIEW_KEY, mode)
+  } catch {
+    /* ignore */
+  }
 }
 
 async function loadShelf() {
@@ -71,7 +123,7 @@ async function loadShelf() {
     const data = await api.getShelf(store.currentUserId)
     shelf.value = { loading: false, error: '', items: data.items || [], total: data.total ?? 0 }
   } catch (err) {
-    shelf.value = { loading: false, error: err?.message || '书架加载失败', items: [], total: 0 }
+    shelf.value = { loading: false, error: friendlyError(err, '书架加载', '请点下方按钮重新加载'), items: [], total: 0 }
   }
 }
 
@@ -81,7 +133,7 @@ async function remove(item) {
   try {
     await removeBookFromShelf(item.book_id)
   } catch (err) {
-    showToast(err?.message || '移出书架失败', 'error')
+    showToast(friendlyError(err, '移出书架', '请稍后再试'), 'error')
   } finally {
     removingId.value = null
   }
@@ -124,14 +176,14 @@ watch(
           <button
             type="button"
             class="flex h-8 items-center gap-1.5 rounded-full px-3 text-caption font-medium transition-all duration-150"
-            :class="viewMode === 'shelf' ? 'bg-paper-card text-brand-800 shadow-sm' : 'text-ink-soft hover:text-ink'"
-            :aria-pressed="viewMode === 'shelf'"
-            @click="setView('shelf')"
+            :class="viewMode === 'spine' ? 'bg-paper-card text-brand-800 shadow-sm' : 'text-ink-soft hover:text-ink'"
+            :aria-pressed="viewMode === 'spine'"
+            @click="setView('spine')"
           >
-            <Library class="h-3.5 w-3.5" /> 层板
+            <LibraryBig class="h-3.5 w-3.5" /> 书脊
           </button>
         </div>
-        <RouterLink to="/" class="btn-ghost hidden h-9 !px-3.5 text-[13px] sm:inline-flex">去首页发现</RouterLink>
+        <RouterLink to="/" class="btn-ghost h-9 !px-3.5 text-[13px]">去首页发现</RouterLink>
         <RouterLink to="/chat" class="btn-primary h-9 !px-3.5 text-[13px]"><Sparkles class="h-4 w-4" /> 让 AI 荐书</RouterLink>
       </div>
     </div>
@@ -143,17 +195,24 @@ watch(
       <span class="inline-flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-info-500" />AI 助手添加：让 AI 导读员加进来的书</span>
     </p>
 
+    <!-- 读者版阅读构成：只给读者看的自我认知，不做技术指标 -->
+    <ReadingComposition
+      v-if="!shelf.loading && !shelf.error && shelf.items.length"
+      :items="shelf.items"
+      class="mt-7"
+    />
+
     <!-- 筛选 -->
-    <div class="mt-5 flex flex-wrap items-center gap-2">
+    <div class="mt-7 flex flex-wrap items-center gap-2">
       <button
         v-for="t in filterTabs"
         :key="t.key"
         type="button"
         class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-caption font-medium transition duration-150 ease-smooth"
-        :class="filter === t.key ? 'border-brand-600 bg-brand-700 text-white' : 'border-ink/10 bg-white/80 text-ink-soft hover:border-brand-300 hover:text-brand-700'"
+        :class="filter === t.key ? 'border-brand-600 bg-brand-700 text-white' : 'border-ink/10 bg-paper-card/80 text-ink-soft hover:border-brand-300 hover:text-brand-700'"
         @click="filter = t.key"
       >
-        <span class="h-1.5 w-1.5 rounded-full" :class="filter === t.key ? 'bg-white/80' : t.dot" />
+        <span class="h-1.5 w-1.5 rounded-full" :class="filter === t.key ? 'bg-paper-card/80' : t.dot" />
         {{ t.label }}
         <span class="tabular-nums opacity-80">{{ t.count }}</span>
       </button>
@@ -230,7 +289,7 @@ watch(
         <!-- 移出：弱化为图标按钮，hover / 聚焦才显色 -->
         <button
           type="button"
-          class="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink-faint opacity-0 shadow-card ring-1 ring-ink/5 transition duration-150 hover:text-danger-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50 max-sm:opacity-100"
+          class="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-paper-card/90 text-ink-faint opacity-0 shadow-card ring-1 ring-ink/5 transition duration-150 hover:text-danger-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50"
           :aria-label="`移出《${item.book.title}》`"
           title="移出书架"
           :disabled="removingId === item.book_id"
@@ -262,55 +321,165 @@ watch(
       </article>
     </div>
 
-    <!-- 层板视图：4 本一组立在带阴影的层板上 -->
-    <div v-else class="mt-8 space-y-10">
-      <div v-for="(row, ri) in shelfRows" :key="ri">
-        <div class="flex items-end gap-5 px-1 sm:gap-8">
-          <div v-for="item in row" :key="item.book_id" class="group relative w-[84px] pt-2 sm:w-[96px]">
-            <button
-              type="button"
-              class="block w-full rounded-md"
-              :aria-label="`查看《${item.book.title}》详情`"
-              @click="openBook(item.book.id)"
-            >
-              <BookCover
-                :book="item.book"
-                size="shelf"
-                class="transition duration-300 ease-smooth group-hover:-translate-y-1.5 group-hover:shadow-lift"
-              />
-            </button>
-            <button
-              type="button"
-              class="absolute -right-1.5 top-0 flex h-7 w-7 items-center justify-center rounded-full bg-white text-ink-faint opacity-0 shadow-card ring-1 ring-ink/5 transition duration-150 hover:text-danger-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-50 max-sm:opacity-100"
-              :aria-label="`移出《${item.book.title}》`"
-              title="移出书架"
-              :disabled="removingId === item.book_id"
-              @click="remove(item)"
-            >
-              <Loader2 v-if="removingId === item.book_id" class="h-3 w-3 animate-spin" />
-              <X v-else class="h-3.5 w-3.5" />
-            </button>
+    <!-- 书脊视图：一层层立在木质层板上，点击书脊即可「抽出」到右侧抽屉 -->
+    <div v-else class="mt-8 space-y-9">
+      <div v-for="(row, ri) in spineRows" :key="ri" class="spine-row">
+        <div class="spine-case">
+          <div class="flex items-end justify-center gap-[6px] px-4">
+            <div v-for="item in row" :key="item.book_id" class="group relative">
+              <button
+                type="button"
+                class="spine-book"
+                :class="{ 'is-pulling': pullingId === item.book_id }"
+                :style="spineStyle(item.book)"
+                :title="`《${item.book.title}》 · ${item.book.author}`"
+                :aria-label="`抽出《${item.book.title}》查看详情`"
+                @click="pullBook(item)"
+              >
+                <span class="spine-band" />
+                <span class="spine-title font-serif">{{ spineTitle(item.book.title) }}</span>
+                <span class="spine-dot" :class="sourceDot[item.source] || 'bg-ink/30'" />
+              </button>
+
+              <button
+                type="button"
+                class="absolute -right-2 -top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-paper-card text-ink-faint opacity-0 shadow-card ring-1 ring-ink/10 transition duration-150 hover:text-danger-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-40"
+                :aria-label="`移出《${item.book.title}》`"
+                title="移出书架"
+                :disabled="removingId === item.book_id"
+                @click.stop="remove(item)"
+              >
+                <Loader2 v-if="removingId === item.book_id" class="h-3 w-3 animate-spin" />
+                <X v-else class="h-3 w-3" />
+              </button>
+            </div>
           </div>
         </div>
-
         <!-- 层板本体 -->
-        <div class="relative h-2.5 rounded-[2px] bg-gradient-to-b from-[#b8966d] via-[#a07c52] to-[#7d5f3d] shadow-[0_10px_14px_-8px_rgba(60,40,20,0.55)]">
-          <span class="absolute inset-x-0 top-0 h-px bg-white/35" />
-        </div>
-
-        <!-- 层板下的书名与来源 -->
-        <div class="mt-2.5 flex gap-5 px-1 sm:gap-8">
-          <div v-for="item in row" :key="`label-${item.book_id}`" class="w-[84px] sm:w-[96px]">
-            <p class="truncate font-serif text-caption font-bold text-ink" :title="item.book.title">
-              {{ item.book.title }}
-            </p>
-            <p class="mt-0.5 flex items-center gap-1 text-micro text-ink-faint">
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="sourceDot[item.source] || 'bg-ink/30'" />
-              <span class="truncate">{{ SHELF_SOURCE_META[item.source]?.label || item.source }}</span>
-            </p>
-          </div>
+        <div class="spine-board">
+          <span class="absolute inset-x-0 top-0 h-px bg-white/40" />
         </div>
       </div>
+
+      <p class="text-center text-caption text-ink-faint">点击任意书脊，会从右侧「抽出」这本书的详情。</p>
     </div>
   </div>
 </template>
+
+<style scoped>
+.spine-case {
+  position: relative;
+  border-radius: 10px 10px 0 0;
+  padding: 30px 10px 0;
+  background:
+    linear-gradient(180deg, rgb(120 90 55 / 0.14), rgb(120 90 55 / 0.05) 55%, rgb(120 90 55 / 0.1)),
+    linear-gradient(180deg, rgb(var(--c-paper-deep)), rgb(var(--c-paper-soft)));
+  box-shadow:
+    inset 0 14px 22px -18px rgba(60, 40, 20, 0.6),
+    inset 0 0 0 1px rgb(var(--c-ink) / 0.04);
+}
+
+:global(.dark) .spine-case {
+  background:
+    linear-gradient(180deg, rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.1) 55%, rgb(0 0 0 / 0.2)),
+    linear-gradient(180deg, rgb(var(--c-paper-deep)), rgb(var(--c-paper-soft)));
+  box-shadow: inset 0 14px 22px -18px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+
+.spine-book {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 16px 2px 12px;
+  border-radius: 4px 4px 2px 2px;
+  cursor: pointer;
+  transform-origin: bottom center;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, box-shadow 0.24s ease;
+  outline: none;
+  overflow: hidden;
+}
+
+.spine-book:hover,
+.spine-book:focus-visible {
+  transform: translateY(-10px) rotate(-1.2deg);
+  filter: brightness(1.06);
+  z-index: 5;
+}
+
+.spine-book.is-pulling {
+  animation: spine-pull 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+  z-index: 6;
+}
+
+@keyframes spine-pull {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  45% {
+    transform: translateY(-42px) rotate(-4deg) scale(1.03);
+  }
+  100% {
+    transform: translateY(-18px) rotate(-2deg);
+  }
+}
+
+/* 书脊上下的压印横线 */
+.spine-band {
+  width: 64%;
+  height: 5px;
+  flex-shrink: 0;
+  border-top: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  opacity: 0.42;
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.15);
+}
+
+.spine-title {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  max-height: 150px;
+  overflow: hidden;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.25);
+  opacity: 0.95;
+}
+
+.spine-dot {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.35);
+}
+
+.spine-board {
+  position: relative;
+  height: 12px;
+  border-radius: 2px;
+  background: linear-gradient(to bottom, #b8966d, #a07c52 45%, #7d5f3d);
+  box-shadow:
+    0 12px 16px -10px rgba(60, 40, 20, 0.6),
+    inset 0 -1px 0 rgba(60, 40, 20, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spine-book,
+  .spine-book.is-pulling {
+    transition: none;
+    animation: none;
+  }
+  .spine-book:hover,
+  .spine-book:focus-visible {
+    transform: none;
+  }
+}
+</style>
