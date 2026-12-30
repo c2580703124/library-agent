@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { RefreshCw, Sparkles, ArrowRight, Search, Flame, TrendingUp, MessageSquareText } from 'lucide-vue-next'
+import { RefreshCw, Sparkles, ArrowRight, Search, Flame, TrendingUp, MessageSquareText, X, History } from 'lucide-vue-next'
 import * as api from '@/api/client'
-import { store, currentUser } from '@/store/app'
+import { store, currentUser, visibleRecentQueries, setSearchHidden } from '@/store/app'
 import { FEATURED_CATEGORIES } from '@/utils/category'
 import { cleanPersona, friendlyError } from '@/utils/format'
 import BookCard from '@/components/BookCard.vue'
@@ -21,8 +21,33 @@ const refreshing = ref(false)
 const error = ref('')
 const rec = ref(null)
 const categoryCounts = ref({})
-const excludedIds = ref([])
 const shelfPick = ref(null)
+
+// Keep only recent book IDs in this tab, scoped to the active reader and data source.
+const seenLimit = 120
+const seenKey = (uid) => `library-agent.shown-books.${api.USE_MOCK ? 'mock' : 'live'}.${uid}`
+let shownIds = []
+
+function readShown(uid) {
+  try {
+    const ids = JSON.parse(sessionStorage.getItem(seenKey(uid)) || '[]')
+    return Array.isArray(ids) ? ids.filter((id) => Number.isSafeInteger(id) && id > 0).slice(-seenLimit) : []
+  } catch {
+    return []
+  }
+}
+
+function rememberShown(uid, previous, rows) {
+  shownIds = [...new Set([...previous, ...rows.map((book) => book.id)])].slice(-seenLimit)
+  try {
+    sessionStorage.setItem(seenKey(uid), JSON.stringify(shownIds))
+  } catch {
+    // In-memory rotation still works if browser storage is unavailable.
+  }
+}
+
+const searchText = ref('')
+let requestId = 0
 
 const profile = computed(
   () => rec.value?.profile_summary || { shelf_count: 0, top_categories: [], recent_queries: [], has_als_profile: false },
@@ -33,6 +58,12 @@ const books = computed(() => rec.value?.books || [])
 const featured = computed(() => shelfPick.value || books.value[0] || null)
 const featuredFromShelf = computed(() => !!shelfPick.value)
 const gridBooks = computed(() => books.value.filter((b) => b.id !== featured.value?.id))
+const recent = computed(() => visibleRecentQueries(store.currentUserId, profile.value.recent_queries))
+
+function search() {
+  const q = searchText.value.trim()
+  if (q) router.push({ path: '/search', query: { q } })
+}
 
 async function loadCategories() {
   try {
@@ -46,46 +77,54 @@ async function loadCategories() {
 }
 
 async function loadTodayPick() {
-  if (!store.currentUserId) {
+  const userId = store.currentUserId
+  if (!userId) {
     shelfPick.value = null
     return
   }
   try {
-    const data = await api.getShelf(store.currentUserId)
+    const data = await api.getShelf(userId)
+    if (userId !== store.currentUserId) return
     shelfPick.value = data.items?.[0]?.book || null
   } catch {
-    shelfPick.value = null
+    if (userId === store.currentUserId) shelfPick.value = null
   }
 }
 
-async function loadRecommendations({ exclude = [], silent = false } = {}) {
-  if (!store.currentUserId) return
+async function loadRecommendations({ silent = false } = {}) {
+  const userId = store.currentUserId
+  if (!userId) return
+  const request = ++requestId
   if (silent) refreshing.value = true
   else loading.value = true
   error.value = ''
   try {
-    const data = await api.getRecommendations({ user_id: store.currentUserId, limit: 12, exclude_ids: exclude })
+    const getBatch = (ids) => api.getRecommendations({ user_id: userId, limit: 12, exclude_ids: ids })
+    let excluded = shownIds
+    let data = await getBatch(excluded)
+    if (request !== requestId) return
+    if (!data.books.length && excluded.length) {
+      // Small demo catalogs can run out of books before the rolling window fills.
+      excluded = []
+      data = await getBatch(excluded)
+    }
+    if (request !== requestId) return
     rec.value = data
-    excludedIds.value = exclude
+    rememberShown(userId, excluded, data.books)
   } catch (err) {
+    if (request !== requestId) return
     error.value = friendlyError(err, '推荐加载', '请点下方按钮重新加载')
   } finally {
-    loading.value = false
-    refreshing.value = false
+    if (request === requestId) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
-async function shuffle() {
+function shuffle() {
   if (refreshing.value || loading.value) return
-  const currentIds = books.value.map((b) => b.id)
-  const nextExclude = [...new Set([...excludedIds.value, ...currentIds])]
-  await loadRecommendations({ exclude: nextExclude, silent: true })
-  if (!books.value.length) {
-    // 候选书都被排过一轮 → 清空 exclude 从头再来
-    await loadRecommendations({ exclude: [], silent: true })
-  } else if (!error.value) {
-    // 轻量反馈：换了一批（顶部已有旋转图标与淡出过渡）
-  }
+  return loadRecommendations({ silent: true })
 }
 
 function goCategory(category) {
@@ -96,18 +135,23 @@ function goCategory(category) {
 onMounted(() => {
   loadCategories()
   loadTodayPick()
+  shownIds = readShown(store.currentUserId)
   loadRecommendations()
 })
 
-watch(
-  () => [store.currentUserId, store.recVersion],
-  ([uid], old) => {
-    if (!uid || !old) return
-    excludedIds.value = []
-    loadTodayPick()
-    loadRecommendations()
-  },
-)
+// switchUser bumps recVersion once the new reader's shelf has been loaded.
+watch(() => store.currentUserId, (uid) => {
+  requestId++
+  rec.value = null
+  shelfPick.value = null
+  searchText.value = ''
+  loading.value = true
+  shownIds = readShown(uid)
+})
+watch(() => store.recVersion, () => {
+  loadTodayPick()
+  loadRecommendations()
+})
 </script>
 
 <template>
@@ -124,26 +168,6 @@ watch(
           <p class="mt-2 max-w-xl text-sub leading-relaxed text-ink-soft">
             {{ persona }}
           </p>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <RouterLink to="/chat" class="btn-primary h-9 !px-4 text-[13px]">
-              <Sparkles class="h-4 w-4" /> 去 AI 导读
-            </RouterLink>
-            <button
-              type="button"
-              class="btn-ghost h-9 !px-4 text-[13px]"
-              :disabled="refreshing || loading"
-              @click="shuffle"
-            >
-              <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': refreshing }" />
-              {{ refreshing ? '换一批中…' : '换一批推荐' }}
-            </button>
-            <RouterLink
-              to="/rankings"
-              class="ml-1 inline-flex items-center gap-1 text-caption text-ink-faint underline-offset-4 transition-colors hover:text-brand-700 hover:underline"
-            >
-              看看馆藏榜单 <ArrowRight class="h-3.5 w-3.5" />
-            </RouterLink>
-          </div>
         </div>
 
         <!-- 阅读速览：三个数字收成一行胶囊 -->
@@ -155,36 +179,83 @@ watch(
             偏好 <strong class="font-semibold text-ink tabular-nums">{{ loaded ? profile.top_categories.length : '—' }}</strong> 类
           </span>
           <span class="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-paper-soft px-3 py-1.5 text-caption text-ink-faint">
-            近期搜索 <strong class="font-semibold text-ink tabular-nums">{{ loaded ? profile.recent_queries.length : '—' }}</strong> 条
+            近期搜索 <strong class="font-semibold text-ink tabular-nums">{{ loaded ? recent.length : '—' }}</strong> 条
           </span>
         </div>
       </div>
 
-      <!-- 偏好类目 + 近期搜索词（紧凑一行） -->
-      <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-ink/5 pt-3 text-caption">
-        <template v-if="profile.top_categories.length">
-          <span class="text-ink-faint">偏好类目</span>
-          <span
-            v-for="c in profile.top_categories"
-            :key="c"
-            class="rounded-full bg-brand-50 px-2.5 py-0.5 font-medium text-brand-700"
-          >
-            {{ c }}
-          </span>
-        </template>
-        <span class="text-ink-faint" :class="profile.top_categories.length ? 'ml-2' : ''">近期搜索</span>
-        <template v-if="profile.recent_queries.length">
-          <span
-            v-for="q in profile.recent_queries"
-            :key="q"
-            class="inline-flex items-center gap-1 text-ink-soft"
-          >
-            <Search class="h-3 w-3 text-ink-ghost" />{{ q }}
-          </span>
-        </template>
-        <span v-else class="text-ink-faint">
-          {{ loaded ? '还没有搜索记录，去「智能搜索」试试自然语言找书。' : '正在整理你的阅读偏好…' }}
+      <div class="mt-5 flex flex-col gap-3 md:flex-row md:items-center">
+        <form
+          role="search"
+          aria-label="首页智能搜索"
+          class="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-brand-700/25 bg-paper-card p-1.5 pl-3 shadow-sm transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 sm:pl-4"
+          @submit.prevent="search"
+        >
+          <Search aria-hidden="true" class="h-[18px] w-[18px] shrink-0 text-brand-600" />
+          <label class="relative min-w-0 flex-1">
+            <input
+              v-model="searchText"
+              type="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              aria-label="书名、作者或阅读需求"
+              class="h-10 w-full bg-transparent text-base text-ink outline-none sm:text-sm"
+            />
+            <span v-if="!searchText" aria-hidden="true" class="pointer-events-none absolute inset-0 flex items-center text-sub text-ink-faint sm:text-sm">
+              <span class="sm:hidden">想读什么？</span>
+              <span class="hidden sm:inline">搜书名、作者，或描述你想读什么</span>
+            </span>
+          </label>
+          <button type="submit" class="btn-primary h-10 shrink-0 !px-3 disabled:!opacity-75 sm:!px-5" :disabled="!searchText.trim()">
+            智能搜索
+          </button>
+        </form>
+        <div class="flex shrink-0 flex-wrap items-center gap-3">
+          <RouterLink to="/chat" class="btn-ghost !border-brand-100 !bg-brand-50 !px-3 !text-brand-700 md:h-12">
+            <Sparkles class="h-4 w-4" /> AI 导读
+          </RouterLink>
+          <button type="button" class="inline-flex h-9 items-center gap-1 text-sub text-ink-soft hover:text-brand-700 disabled:opacity-50"
+                  aria-label="换一批推荐" :disabled="refreshing || loading" @click="shuffle">
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" /> 换一批
+          </button>
+          <RouterLink to="/rankings" class="inline-flex items-center gap-1 text-sub text-ink-soft hover:text-brand-700">
+            馆藏榜单 <ArrowRight class="h-3.5 w-3.5" />
+          </RouterLink>
+        </div>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-2 text-sub">
+        <span class="inline-flex items-center gap-1.5 text-ink-faint">
+          <History aria-hidden="true" class="h-3.5 w-3.5" />近期搜索
         </span>
+        <span v-for="q in recent" :key="q" class="inline-flex max-w-full items-center rounded-full bg-paper-soft text-ink-soft">
+          <RouterLink
+            :to="{ path: '/search', query: { q } }"
+            :title="q"
+            :aria-label="`重新搜索「${q}」`"
+            class="max-w-[16rem] truncate rounded-l-full py-2 pl-3 pr-1 hover:text-brand-700 hover:underline"
+          >{{ q }}</RouterLink>
+          <button
+            type="button"
+            :aria-label="`从本浏览器隐藏搜索「${q}」`"
+            title="仅在本浏览器隐藏，不影响推荐"
+            class="mr-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-faint transition hover:bg-danger-50 hover:text-danger-600"
+            @click="setSearchHidden(store.currentUserId, q, true)"
+          >
+            <X aria-hidden="true" class="h-3.5 w-3.5" />
+          </button>
+        </span>
+        <span v-if="!recent.length" class="text-ink-faint">
+          {{ loaded ? '暂无可显示的搜索记录' : '正在整理你的阅读偏好…' }}
+        </span>
+      </div>
+      <div v-if="profile.top_categories.length" class="mt-3 flex flex-wrap items-center gap-2 border-t border-ink/5 pt-3 text-caption">
+        <span class="text-ink-faint">偏好类目</span>
+        <button
+          v-for="c in profile.top_categories" :key="c" type="button"
+          class="rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-700 hover:bg-brand-100"
+          @click="goCategory(c)"
+        >{{ c }}</button>
       </div>
     </section>
 

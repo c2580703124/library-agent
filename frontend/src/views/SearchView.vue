@@ -13,7 +13,7 @@ import {
   ArrowUpRight,
 } from 'lucide-vue-next'
 import * as api from '@/api/client'
-import { store } from '@/store/app'
+import { store, setSearchHidden, visibleRecentQueries } from '@/store/app'
 import { ALL_CATEGORIES } from '@/utils/category'
 import { friendlyError } from '@/utils/format'
 import { loadBookTopics, topicsOf, getTopicIndex } from '@/utils/topics'
@@ -35,6 +35,7 @@ const searchWrapRef = ref(null)
 const inputRef = ref(null)
 const panelOpen = ref(false)
 const recentQueries = ref([])
+const visibleRecent = computed(() => visibleRecentQueries(store.currentUserId, recentQueries.value))
 const frequentTopics = ref([])
 const frequentCategories = ref([])
 const topicData = ref(null)
@@ -124,7 +125,7 @@ async function loadPersonal() {
     const rec = await api.getRecommendations({ user_id: uid, limit: 1 })
     if (uid !== store.currentUserId) return
     profile.value = rec.profile_summary || null
-    recentQueries.value = [...(profile.value?.recent_queries || [])].reverse().slice(0, 6)
+    recentQueries.value = (profile.value?.recent_queries || []).slice(0, 6)
   } catch {
     profile.value = null
   }
@@ -187,20 +188,23 @@ function applyCategory(cat) {
 }
 
 async function runSearch({ syncUrl = false } = {}) {
+  const userId = store.currentUserId
+  const queryText = q.value.trim()
   result.value = { loading: true, error: '', data: null }
   try {
     const data = await api.searchBooks({
-      q: q.value.trim(),
+      q: queryText,
       category: category.value || null,
       min_rating: minRating.value === '' ? null : Number(minRating.value),
       mode: mode.value,
-      user_id: store.currentUserId,
+      user_id: userId,
       limit: 24,
     })
+    setSearchHidden(userId, queryText, false)
+    if (userId !== store.currentUserId) return
     result.value = { loading: false, error: '', data }
-    const query = q.value.trim()
-    if (query) {
-      recentQueries.value = [query, ...recentQueries.value.filter((x) => x !== query)].slice(0, 6)
+    if (queryText) {
+      recentQueries.value = [queryText, ...recentQueries.value.filter((x) => x !== queryText)].slice(0, 6)
     }
   } catch (err) {
     result.value = { loading: false, error: friendlyError(err, '检索', '请换个关键词或稍后再试'), data: null }
@@ -258,6 +262,13 @@ onMounted(() => {
   document.addEventListener('mousedown', onDocMouseDown)
 })
 onBeforeUnmount(() => document.removeEventListener('mousedown', onDocMouseDown))
+
+watch(() => store.currentUserId, () => {
+  recentQueries.value = []
+  frequentTopics.value = []
+  frequentCategories.value = []
+  result.value.loading = false
+})
 
 watch(
   () => [store.currentUserId, store.shelfVersion],
@@ -350,7 +361,7 @@ watch(
                 </div>
                 <div class="mt-2 flex flex-wrap gap-1.5">
                   <button
-                    v-for="r in recentQueries"
+                    v-for="r in visibleRecent"
                     :key="r"
                     type="button"
                     class="chip h-7 !px-2.5 hover:border-brand-300 hover:text-brand-700"
@@ -358,8 +369,8 @@ watch(
                   >
                     {{ r }}
                   </button>
-                  <span v-if="!recentQueries.length" class="text-caption text-ink-faint">
-                    还没有搜索记录，先搜一本书，或者描述一下你想读什么。
+                  <span v-if="!visibleRecent.length" class="text-caption text-ink-faint">
+                    暂无可显示的搜索记录
                   </span>
                 </div>
               </section>
