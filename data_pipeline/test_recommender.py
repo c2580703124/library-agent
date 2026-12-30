@@ -476,6 +476,7 @@ class EngineTests(unittest.TestCase):
                                  "als_vector_hybrid")
                 self.assertEqual(engine.recommend_for_user(1, None, [], ["Python"])["strategy"],
                                  "vector_category")
+            engine._query_cache.clear()
             with patch.object(emb, "query_vector", side_effect=httpx.ReadTimeout("offline")):
                 self.assertTrue(engine.search_books("Python"))
                 self.assertEqual(engine.mode_used, "keyword")
