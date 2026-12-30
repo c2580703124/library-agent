@@ -3,6 +3,46 @@ import * as api from '@/api/client'
 
 const LS_USER_KEY = 'library-agent.currentUserId'
 
+// 只控制本浏览器的展示。搜索记录和推荐画像仍由后端维护。
+const hiddenByUser = reactive(new Map())
+const hiddenKey = (id) => `library-agent.hidden-searches.${api.USE_MOCK ? 'mock' : 'live'}.${id}`
+
+function hiddenFor(id) {
+  if (!hiddenByUser.has(id)) {
+    let entries = []
+    try {
+      const saved = JSON.parse(localStorage.getItem(hiddenKey(id)) || '[]')
+      if (Array.isArray(saved)) entries = saved.filter((q) => typeof q === 'string')
+    } catch {
+      // 浏览器禁用存储或数据损坏时，仍支持本次访问内隐藏。
+    }
+    hiddenByUser.set(id, new Set(entries))
+  }
+  return hiddenByUser.get(id)
+}
+
+export function visibleRecentQueries(id, queries) {
+  const hidden = hiddenFor(id)
+  return queries.filter((q) => !hidden.has(q.trim()))
+}
+
+export function setSearchHidden(id, query, hide) {
+  const word = query.trim()
+  if (!id || !word) return
+  const hidden = hiddenFor(id)
+  if (hide === hidden.has(word)) return
+  if (hide) hidden.add(word)
+  else hidden.delete(word)
+  try {
+    if (hidden.size) localStorage.setItem(hiddenKey(id), JSON.stringify([...hidden]))
+    else localStorage.removeItem(hiddenKey(id))
+  } catch {
+    showToast('浏览器无法保存此次更改，仅本次访问生效', 'info')
+    return
+  }
+  if (hide) showToast('已在本浏览器隐藏，推荐偏好保持不变', 'info')
+}
+
 export const store = reactive({
   ready: false,
   loading: false,

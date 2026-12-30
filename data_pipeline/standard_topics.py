@@ -116,6 +116,11 @@ RULES = {
 _PATTERNS = {topic: re.compile(pattern, re.I) for topic, pattern in RULES.items()}
 
 
+def exact_topics(text):
+    """Use whole search terms for priority. Substring matches only affect soft scores."""
+    return tuple(topic for topic, pattern in _PATTERNS.items() if pattern.fullmatch(text))
+
+
 @lru_cache(maxsize=8192)
 def match_topics(text):
     """Return stable, distinct matches for one normalized fine label or query."""
