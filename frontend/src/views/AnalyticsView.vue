@@ -46,7 +46,35 @@ const als = computed(() => data.value?.als_metrics || {})
 const maxCategory = computed(() => Math.max(1, ...(data.value?.category_distribution || []).map((c) => c.count)))
 const maxRating = computed(() => Math.max(1, ...(data.value?.rating_distribution || []).map((r) => r.count)))
 const ratingTotal = computed(() => (data.value?.rating_distribution || []).reduce((s, r) => s + (Number(r.count) || 0), 0))
-const maxAuthor = computed(() => Math.max(1, ...(data.value?.top_authors || []).map((a) => a.book_count)))
+function normalizeAuthor(name) {
+  return String(name || '')
+    .trim()
+    .replace(/^[\[【(（][^)）】\]]+[\]】)）]\s*/, '')
+    .trim()
+}
+
+const topAuthors = computed(() => {
+  const merged = new Map()
+  for (const a of data.value?.top_authors || []) {
+    const name = normalizeAuthor(a.author) || a.author
+    const count = Number(a.book_count) || 0
+    const avg = Number(a.avg_rating) || 0
+    const prev = merged.get(name)
+    if (prev) {
+      const totalCount = prev.book_count + count
+      prev.rating_sum += avg * count
+      prev.book_count = totalCount
+      prev.avg_rating = totalCount > 0 ? prev.rating_sum / totalCount : 0
+    } else {
+      merged.set(name, { author: name, book_count: count, rating_sum: avg * count, avg_rating: avg })
+    }
+  }
+  return Array.from(merged.values())
+    .sort((a, b) => b.book_count - a.book_count || b.avg_rating - a.avg_rating)
+    .slice(0, 10)
+})
+
+const maxAuthor = computed(() => Math.max(1, ...topAuthors.value.map((a) => a.book_count)))
 const maxDecade = computed(() => Math.max(1, ...(data.value?.publish_year_trend || []).map((d) => d.count)))
 const trainShare = computed(() => {
   const d = data.value
@@ -228,7 +256,7 @@ const tools = [
         <CollapsibleSection
           title="评分区间分布"
           badge="5 星制 · 5 档"
-          subtitle="各区间书目数量与占比（基准：全部纯图书）"
+          :subtitle="`各区间书目数量与占比（已评分 ${num(ratingTotal)} 本，另 ${num(Math.max(0, (data.pure_book_count || 0) - ratingTotal))} 本暂无评分）`"
           :icon="BarChart3"
           :default-open="true"
         >
@@ -247,12 +275,12 @@ const tools = [
         <CollapsibleSection
           title="高产作者 Top 10"
           badge="按收录书目数"
-          subtitle="书目数量与作者平均星级"
+          subtitle="合并作者国籍前缀后按收录书目数排序（Top 10）"
           :icon="Users"
           :default-open="false"
         >
           <div class="grid gap-x-8 gap-y-2.5 lg:grid-cols-2">
-            <div v-for="(a, i) in data.top_authors" :key="a.author" class="flex items-center gap-2.5 text-caption">
+            <div v-for="(a, i) in topAuthors" :key="a.author" class="flex items-center gap-2.5 text-caption">
               <span class="w-5 shrink-0 text-right font-serif text-[13px] font-bold text-ink-faint tabular-nums">{{ i + 1 }}</span>
               <span class="w-24 shrink-0 truncate font-medium text-ink-soft">{{ a.author }}</span>
               <span class="h-2 flex-1 overflow-hidden rounded-full bg-paper-deep">
