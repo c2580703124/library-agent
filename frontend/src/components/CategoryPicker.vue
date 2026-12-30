@@ -69,7 +69,7 @@ onBeforeUnmount(() => {
     <button
       ref="triggerRef"
       type="button"
-      class="inline-flex h-9 items-center gap-2 rounded-full border border-ink/10 bg-white/80 px-3.5 text-caption font-medium text-ink-soft transition duration-150 ease-smooth hover:border-brand-300 hover:text-brand-700"
+      class="inline-flex h-9 items-center gap-2 rounded-full border border-ink/10 bg-paper-card/80 px-3.5 text-caption font-medium text-ink-soft transition duration-150 ease-smooth hover:border-brand-300 hover:text-brand-700"
       :aria-expanded="open"
       aria-haspopup="listbox"
       :aria-label="ariaLabel"

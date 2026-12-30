@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  BookOpen,
   Home,
   Sparkles,
   Trophy,
@@ -15,9 +14,16 @@ import {
   X,
   Loader2,
   Database,
+  Sun,
+  Moon,
+  Volume2,
+  VolumeX,
 } from 'lucide-vue-next'
 import { store, currentUser, switchUser, createAndSwitchUser, showToast } from '@/store/app'
-import { cleanPersona } from '@/utils/format'
+import { cleanPersona, friendlyError } from '@/utils/format'
+import { isDark, toggleTheme } from '@/utils/theme'
+import { soundOn, toggleSound } from '@/utils/sound'
+import BrandMark from './BrandMark.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -70,7 +76,7 @@ async function onSwitch(user) {
     closeAll()
     showToast(`已切换为「${user.username}」`, 'success')
   } catch (err) {
-    showToast(err?.message || '切换账号失败', 'error')
+    showToast(friendlyError(err, '切换账号', '请再点一次重试'), 'error')
   } finally {
     switching.value = false
   }
@@ -94,7 +100,7 @@ async function onCreate() {
     showToast(created ? `欢迎你，${user.username}` : `已切换到「${user.username}」`, 'success')
     router.push('/')
   } catch (err) {
-    showToast(err?.message || '创建账号失败', 'error')
+    showToast(friendlyError(err, '创建账号', '请检查昵称后再试'), 'error')
   } finally {
     creating.value = false
   }
@@ -152,7 +158,7 @@ watch(
   >
     <button
       type="button"
-      class="flex h-9 w-9 items-center justify-center rounded-lg border border-ink/10 bg-white/80 text-ink-soft"
+      class="flex h-9 w-9 items-center justify-center rounded-lg border border-ink/10 bg-paper-card/80 text-ink-soft"
       aria-label="打开导航"
       @click="mobileOpen = true"
     >
@@ -160,10 +166,20 @@ watch(
     </button>
     <RouterLink to="/" class="flex items-center gap-2">
       <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white">
-        <BookOpen class="h-4 w-4" />
+        <BrandMark class="h-[19px] w-[19px]" />
       </span>
       <span class="font-serif text-[16px] font-bold tracking-tight text-ink">拾页 · 智能图书馆</span>
     </RouterLink>
+    <button
+      type="button"
+      class="ml-auto flex h-9 w-9 items-center justify-center rounded-lg border border-ink/10 bg-paper-card/80 text-ink-soft transition duration-150 hover:border-brand-300 hover:text-brand-700"
+      :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
+      :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
+      @click="toggleTheme"
+    >
+      <Sun v-if="isDark" class="h-[18px] w-[18px]" />
+      <Moon v-else class="h-[18px] w-[18px]" />
+    </button>
   </header>
 
   <!-- 移动端抽屉（左滑入 220ms + 遮罩淡入） -->
@@ -178,17 +194,17 @@ watch(
       >
         <div class="mb-4 flex items-center justify-between px-1">
           <RouterLink to="/" class="flex items-center gap-2.5" @click="closeAll">
-            <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white">
-              <BookOpen class="h-[18px] w-[18px]" />
-            </span>
-            <span class="leading-tight">
-              <span class="block font-serif text-[17px] font-bold tracking-tight text-ink">拾页</span>
-              <span class="block text-[10px] tracking-[0.2em] text-ink-faint">智能图书馆</span>
-            </span>
+          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white">
+            <BrandMark class="h-[22px] w-[22px]" />
+          </span>
+          <span class="leading-tight">
+            <span class="block font-serif text-[17px] font-bold tracking-tight text-ink">拾页</span>
+            <span class="block text-[10px] tracking-[0.2em] text-ink-faint">智能图书馆</span>
+          </span>
           </RouterLink>
           <button
             type="button"
-            class="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-white/70 hover:text-ink"
+            class="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-paper-card/70 hover:text-ink"
             aria-label="关闭导航"
             @click="mobileOpen = false"
           >
@@ -203,7 +219,7 @@ watch(
             :to="item.to"
             :aria-current="isActive(item) ? 'page' : undefined"
             class="relative flex items-center gap-2.5 rounded-xl py-2.5 pl-4 pr-3 text-[13.5px] font-medium transition duration-150 ease-smooth"
-            :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-soft hover:bg-white/60'"
+            :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-soft hover:bg-paper-card/60'"
             @click="closeAll"
           >
             <span
@@ -231,7 +247,7 @@ watch(
             :to="item.to"
             :aria-current="isActive(item) ? 'page' : undefined"
             class="relative flex items-center gap-2.5 rounded-xl py-2 pl-4 pr-3 text-[12.5px] font-medium transition duration-150 ease-smooth"
-            :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-faint hover:bg-white/60 hover:text-ink'"
+            :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-faint hover:bg-paper-card/60 hover:text-ink'"
             @click="closeAll"
           >
             <span
@@ -252,7 +268,7 @@ watch(
               :key="`mu-${u.id}`"
               type="button"
               class="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors duration-150"
-              :class="u.id === store.currentUserId ? 'bg-paper-card shadow-sm ring-1 ring-ink/5' : 'hover:bg-white/60'"
+              :class="u.id === store.currentUserId ? 'bg-paper-card shadow-sm ring-1 ring-ink/5' : 'hover:bg-paper-card/60'"
               :disabled="switching"
               @click="onSwitch(u)"
             >
@@ -293,15 +309,27 @@ watch(
   <aside
     class="sticky top-0 z-30 hidden h-screen w-[228px] shrink-0 flex-col border-r border-ink/10 bg-paper-muted px-3 py-4 lg:flex"
   >
-    <RouterLink to="/" class="mb-5 flex items-center gap-2.5 px-1.5">
-      <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white shadow-[0_6px_16px_-6px_rgba(31,101,87,0.8)]">
-        <BookOpen class="h-[18px] w-[18px]" />
-      </span>
-      <span class="leading-tight">
-        <span class="block font-serif text-[17px] font-bold tracking-tight text-ink">拾页</span>
-        <span class="block text-[10px] tracking-[0.2em] text-ink-faint">智能图书馆</span>
-      </span>
-    </RouterLink>
+    <div class="mb-5 flex items-center justify-between gap-2 px-1.5">
+      <RouterLink to="/" class="flex items-center gap-2.5">
+        <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-700 text-white shadow-[0_6px_16px_-6px_rgba(31,101,87,0.8)]">
+          <BrandMark class="h-[22px] w-[22px]" />
+        </span>
+        <span class="leading-tight">
+          <span class="block font-serif text-[17px] font-bold tracking-tight text-ink">拾页</span>
+          <span class="block text-[10px] tracking-[0.2em] text-ink-faint">智能图书馆</span>
+        </span>
+      </RouterLink>
+      <button
+        type="button"
+        class="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint transition duration-150 hover:bg-paper-card/70 hover:text-ink"
+        :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
+        :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
+        @click="toggleTheme"
+      >
+        <Sun v-if="isDark" class="h-4 w-4" />
+        <Moon v-else class="h-4 w-4" />
+      </button>
+    </div>
 
     <nav class="flex flex-col gap-1">
       <RouterLink
@@ -310,7 +338,7 @@ watch(
         :to="item.to"
         :aria-current="isActive(item) ? 'page' : undefined"
         class="group relative flex items-center gap-2.5 rounded-xl py-2.5 pl-4 pr-3 text-[13.5px] font-medium transition duration-150 ease-smooth"
-        :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-soft hover:bg-white/60 hover:text-ink'"
+        :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-soft hover:bg-paper-card/60 hover:text-ink'"
       >
         <span
           v-if="isActive(item)"
@@ -341,7 +369,7 @@ watch(
         :to="item.to"
         :aria-current="isActive(item) ? 'page' : undefined"
         class="group relative flex items-center gap-2.5 rounded-xl py-2 pl-4 pr-3 text-[12.5px] font-medium transition duration-150 ease-smooth"
-        :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-faint hover:bg-white/60 hover:text-ink'"
+        :class="isActive(item) ? 'bg-paper-card text-brand-800 shadow-sm ring-1 ring-ink/5' : 'text-ink-faint hover:bg-paper-card/60 hover:text-ink'"
       >
         <span
           v-if="isActive(item)"
@@ -355,11 +383,34 @@ watch(
 
     <div class="flex-1" />
 
+    <!-- 翻页音效开关：默认关闭，开启后抽书 / 翻页时播放合成的纸页声 -->
+    <div class="mb-2 flex items-center justify-between rounded-xl px-2 py-1">
+      <span class="inline-flex items-center gap-1.5 text-caption text-ink-faint">
+        <Volume2 v-if="soundOn" class="h-3.5 w-3.5 text-brand-600" />
+        <VolumeX v-else class="h-3.5 w-3.5" />
+        翻页音效
+      </span>
+      <button
+        type="button"
+        role="switch"
+        :aria-checked="soundOn"
+        aria-label="翻页音效"
+        class="relative h-5 w-9 rounded-full transition-colors duration-150"
+        :class="soundOn ? 'bg-brand-600' : 'bg-ink/20'"
+        @click="toggleSound"
+      >
+        <span
+          class="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 ease-smooth"
+          :class="soundOn ? 'left-[18px]' : 'left-0.5'"
+        />
+      </button>
+    </div>
+
     <!-- 底部：当前用户 + 切换账号 -->
     <div ref="accountWrapRef" class="relative border-t border-ink/10 pt-3">
       <button
         type="button"
-        class="group flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition duration-150 ease-smooth hover:bg-white/70"
+        class="group flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition duration-150 ease-smooth hover:bg-paper-card/70"
         :aria-expanded="accountOpen"
         aria-label="切换账号"
         @click="accountOpen = !accountOpen"

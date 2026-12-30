@@ -5,11 +5,12 @@ import { RefreshCw, Sparkles, ArrowRight, Search, Flame, TrendingUp, MessageSqua
 import * as api from '@/api/client'
 import { store, currentUser } from '@/store/app'
 import { FEATURED_CATEGORIES } from '@/utils/category'
-import { cleanPersona } from '@/utils/format'
+import { cleanPersona, friendlyError } from '@/utils/format'
 import BookCard from '@/components/BookCard.vue'
 import SkeletonCard from '@/components/SkeletonCard.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import CategoryPicker from '@/components/CategoryPicker.vue'
+import TodayPick from '@/components/TodayPick.vue'
 
 const router = useRouter()
 const me = computed(() => currentUser())
@@ -21,12 +22,17 @@ const error = ref('')
 const rec = ref(null)
 const categoryCounts = ref({})
 const excludedIds = ref([])
+const shelfPick = ref(null)
 
 const profile = computed(
   () => rec.value?.profile_summary || { shelf_count: 0, top_categories: [], recent_queries: [], has_als_profile: false },
 )
 const loaded = computed(() => !!rec.value)
 const books = computed(() => rec.value?.books || [])
+// 今日书单：优先取书架上最近加入的一本，没有书架时取今天的第一本推荐
+const featured = computed(() => shelfPick.value || books.value[0] || null)
+const featuredFromShelf = computed(() => !!shelfPick.value)
+const gridBooks = computed(() => books.value.filter((b) => b.id !== featured.value?.id))
 
 async function loadCategories() {
   try {
@@ -36,6 +42,19 @@ async function loadCategories() {
     categoryCounts.value = map
   } catch {
     /* 类目书量仅作展示，失败不打断首页 */
+  }
+}
+
+async function loadTodayPick() {
+  if (!store.currentUserId) {
+    shelfPick.value = null
+    return
+  }
+  try {
+    const data = await api.getShelf(store.currentUserId)
+    shelfPick.value = data.items?.[0]?.book || null
+  } catch {
+    shelfPick.value = null
   }
 }
 
@@ -49,7 +68,7 @@ async function loadRecommendations({ exclude = [], silent = false } = {}) {
     rec.value = data
     excludedIds.value = exclude
   } catch (err) {
-    error.value = err?.message || '推荐加载失败'
+    error.value = friendlyError(err, '推荐加载', '请点下方按钮重新加载')
   } finally {
     loading.value = false
     refreshing.value = false
@@ -76,6 +95,7 @@ function goCategory(category) {
 
 onMounted(() => {
   loadCategories()
+  loadTodayPick()
   loadRecommendations()
 })
 
@@ -84,6 +104,7 @@ watch(
   ([uid], old) => {
     if (!uid || !old) return
     excludedIds.value = []
+    loadTodayPick()
     loadRecommendations()
   },
 )
@@ -97,7 +118,7 @@ watch(
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-x-8 sm:gap-y-4">
         <div class="min-w-0 sm:flex-1">
           <p class="eyebrow">拾页 · 智能图书馆</p>
-          <h1 class="mt-1.5 text-balance font-serif text-[25px] font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
+          <h1 class="mt-1.5 text-balance font-serif text-[22px] font-bold leading-tight tracking-tight text-ink sm:text-[32px]">
             你好，{{ me?.username || '读者' }}，今天想读点什么？
           </h1>
           <p class="mt-2 max-w-xl text-sub leading-relaxed text-ink-soft">
@@ -176,7 +197,7 @@ watch(
         v-for="c in FEATURED_CATEGORIES"
         :key="c"
         type="button"
-        class="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/10 bg-white/80 px-3.5 text-caption font-medium text-ink-soft transition duration-150 ease-smooth hover:border-brand-300 hover:text-brand-700"
+        class="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/10 bg-paper-card/80 px-3.5 text-caption font-medium text-ink-soft transition duration-150 ease-smooth hover:border-brand-300 hover:text-brand-700"
         @click="goCategory(c)"
       >
         {{ c }}
@@ -190,6 +211,20 @@ watch(
         aria-label="全部类目"
         @update:model-value="goCategory"
       />
+    </section>
+
+    <!-- 今日书单：推荐流前的一张编辑大卡，打破纯网格的单调 -->
+    <section v-if="loaded && featured" class="mt-7">
+      <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p class="eyebrow">编辑精选</p>
+          <h2 class="section-title mt-0.5">今日书单</h2>
+        </div>
+        <span class="hidden text-caption text-ink-faint sm:inline">
+          {{ featuredFromShelf ? '来自你最近收藏的一本书' : '为你翻开今天的第一本书' }}
+        </span>
+      </div>
+      <TodayPick :book="featured" :from-shelf="featuredFromShelf" />
     </section>
 
     <!-- 推荐流 -->
@@ -246,7 +281,7 @@ watch(
         :aria-busy="refreshing"
       >
         <BookCard
-          v-for="(b, i) in books"
+          v-for="(b, i) in gridBooks"
           :key="b.id"
           :book="b"
           :eager="i < 4"

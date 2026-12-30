@@ -2,6 +2,145 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ───────────── 设计令牌（亮色 / 暗色）：供 tailwind.config.js 的 rgb(var(--c-*)) 使用 ───────────── */
+:root {
+  color-scheme: light;
+
+  /* 纸张表面 */
+  --c-paper: 243 239 230;
+  --c-paper-deep: 234 228 215;
+  --c-paper-muted: 236 230 218;
+  --c-paper-soft: 246 242 233;
+  --c-paper-card: 255 254 251;
+
+  /* 墨色文字 */
+  --c-ink: 31 41 51;
+  --c-ink-soft: 61 72 83;
+  --c-ink-faint: 95 108 121;
+  --c-ink-ghost: 152 162 173;
+
+  /* 主色：墨绿 */
+  --c-brand-50: 238 247 244;
+  --c-brand-100: 213 235 228;
+  --c-brand-200: 170 215 202;
+  --c-brand-300: 120 188 171;
+  --c-brand-400: 75 156 138;
+  --c-brand-500: 47 126 109;
+  --c-brand-600: 31 101 87;
+  --c-brand-700: 26 80 70;
+  --c-brand-800: 22 63 56;
+  --c-brand-900: 18 50 45;
+  /* 实底（按钮/徽标/激活底） */
+  --brand-solid: 26 80 70;
+  --brand-solid-hover: 22 63 56;
+  --brand-solid-600: 31 101 87;
+
+  /* 琥珀 */
+  --c-amber-100: 253 241 220;
+  --c-amber-200: 248 223 180;
+  --c-amber-400: 224 164 74;
+  --c-amber-500: 201 130 47;
+  --c-amber-600: 165 101 31;
+  --c-amber-900: 92 58 16;
+
+  /* 语义色 */
+  --c-success-50: 233 245 240;
+  --c-success-100: 207 233 223;
+  --c-success-200: 165 214 196;
+  --c-success-500: 30 122 90;
+  --c-success-600: 24 102 75;
+  --c-success-700: 20 84 64;
+  --c-success-800: 15 65 50;
+
+  --c-warning-50: 253 245 230;
+  --c-warning-100: 248 231 198;
+  --c-warning-200: 240 210 150;
+  --c-warning-500: 183 121 31;
+  --c-warning-600: 154 101 22;
+  --c-warning-700: 122 79 17;
+
+  --c-info-50: 234 243 247;
+  --c-info-100: 211 230 238;
+  --c-info-200: 169 206 221;
+  --c-info-500: 47 111 143;
+  --c-info-600: 38 91 118;
+  --c-info-700: 30 74 96;
+
+  --c-danger-50: 253 241 239;
+  --c-danger-100: 250 220 215;
+  --c-danger-200: 243 184 174;
+  --c-danger-500: 192 57 43;
+  --c-danger-600: 161 48 36;
+  --c-danger-700: 130 38 29;
+}
+
+/* 深色模式：纸底转深墨绿黑、卡片 #1E2421、文字 #EDE8DC（由 utils/theme.js 在 <html> 上加 .dark） */
+:root.dark {
+  color-scheme: dark;
+
+  --c-paper: 15 21 19;
+  --c-paper-deep: 19 27 24;
+  --c-paper-muted: 20 28 25;
+  --c-paper-soft: 27 35 32;
+  --c-paper-card: 30 36 33;
+
+  --c-ink: 237 232 220;
+  --c-ink-soft: 201 196 184;
+  --c-ink-faint: 154 165 157;
+  --c-ink-ghost: 111 123 116;
+
+  /* 深色下的 brand 用于文字/描边/淡色面：整体提亮；实底按钮另走 --brand-solid */
+  --c-brand-50: 23 42 37;
+  --c-brand-100: 30 58 50;
+  --c-brand-200: 42 86 73;
+  --c-brand-300: 61 125 108;
+  --c-brand-400: 88 168 147;
+  --c-brand-500: 116 194 174;
+  --c-brand-600: 134 205 187;
+  --c-brand-700: 158 220 205;
+  --c-brand-800: 182 235 224;
+  --c-brand-900: 210 245 238;
+  --brand-solid: 31 111 95;
+  --brand-solid-hover: 24 90 77;
+  --brand-solid-600: 42 139 119;
+
+  --c-amber-100: 58 45 24;
+  --c-amber-200: 84 63 31;
+  --c-amber-400: 233 181 95;
+  --c-amber-500: 217 160 63;
+  --c-amber-600: 237 189 110;
+  --c-amber-900: 250 228 189;
+
+  --c-success-50: 21 39 31;
+  --c-success-100: 29 56 44;
+  --c-success-200: 43 87 69;
+  --c-success-500: 58 161 122;
+  --c-success-600: 73 181 140;
+  --c-success-700: 127 210 174;
+  --c-success-800: 184 233 211;
+
+  --c-warning-50: 43 34 20;
+  --c-warning-100: 61 47 26;
+  --c-warning-200: 90 69 36;
+  --c-warning-500: 209 154 60;
+  --c-warning-600: 226 176 85;
+  --c-warning-700: 242 205 140;
+
+  --c-info-50: 21 36 43;
+  --c-info-100: 29 50 61;
+  --c-info-200: 42 74 91;
+  --c-info-500: 77 157 189;
+  --c-info-600: 102 178 208;
+  --c-info-700: 155 210 232;
+
+  --c-danger-50: 44 26 23;
+  --c-danger-100: 60 33 28;
+  --c-danger-200: 91 47 39;
+  --c-danger-500: 224 106 92;
+  --c-danger-600: 239 138 125;
+  --c-danger-700: 255 180 169;
+}
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
@@ -10,19 +149,26 @@
 
   body {
     @apply bg-paper font-sans text-ink antialiased;
-    background-image: radial-gradient(rgba(31, 41, 51, 0.03) 1px, transparent 1px);
+    background-image: radial-gradient(rgb(var(--c-ink) / 0.035) 1px, transparent 1px);
     background-size: 22px 22px;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
   /* 全站统一可见焦点环（按钮 / 链接 / 可交互元素）；输入框保留自己的 focus ring */
   :where(a, button, summary, [role='button'], [tabindex]):focus-visible {
-    outline: 2px solid rgba(47, 126, 109, 0.85);
+    outline: 2px solid rgb(var(--c-brand-500) / 0.9);
     outline-offset: 2px;
     border-radius: 0.75rem;
   }
 
   ::selection {
-    @apply bg-brand-200 text-brand-900;
+    background-color: rgb(var(--c-brand-200));
+    color: rgb(var(--c-brand-900));
+  }
+
+  option {
+    background-color: rgb(var(--c-paper-card));
+    color: rgb(var(--c-ink));
   }
 }
 
@@ -53,7 +199,7 @@
   }
 
   .btn-ghost {
-    @apply btn border border-ink/10 bg-white/70 text-ink-soft hover:border-brand-300 hover:bg-white hover:text-brand-700 active:scale-[0.98];
+    @apply btn border border-ink/10 bg-paper-card/70 text-ink-soft hover:border-brand-300 hover:bg-paper-card hover:text-brand-700 active:scale-[0.98];
   }
 
   .btn-amber {
@@ -65,7 +211,7 @@
   }
 
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full border border-ink/10 bg-white/80 px-3 py-1 text-caption font-medium text-ink-soft transition duration-150 ease-smooth;
+    @apply inline-flex items-center gap-1 rounded-full border border-ink/10 bg-paper-card/80 px-3 py-1 text-caption font-medium text-ink-soft transition duration-150 ease-smooth;
   }
 
   .chip-active {
@@ -73,7 +219,7 @@
   }
 
   .input {
-    @apply w-full rounded-xl border border-ink/10 bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition duration-150 ease-smooth placeholder:text-ink-ghost focus:border-brand-500 focus:ring-2 focus:ring-brand-200;
+    @apply w-full rounded-xl border border-ink/10 bg-paper-card px-3.5 py-2.5 text-sm text-ink outline-none transition duration-150 ease-smooth placeholder:text-ink-ghost focus:border-brand-500 focus:ring-2 focus:ring-brand-200;
   }
 
   .section-title {
@@ -106,14 +252,14 @@
   .shimmer {
     position: relative;
     overflow: hidden;
-    background-color: rgba(31, 41, 51, 0.06);
+    background-color: rgb(var(--c-ink) / 0.06);
   }
   .shimmer::after {
     content: '';
     position: absolute;
     inset: 0;
     transform: translateX(-100%);
-    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.65) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.6) 50%, transparent 100%);
     animation: shimmer-x 1.4s infinite;
   }
 
@@ -131,7 +277,7 @@
     height: 6px;
   }
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: rgba(31, 41, 51, 0.16);
+    background: rgb(var(--c-ink) / 0.18);
     border-radius: 999px;
   }
   .scrollbar-thin::-webkit-scrollbar-track {
@@ -140,6 +286,71 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* ───────────── 深色模式少量针对性覆盖（其余全部靠语义令牌自动适配） ───────────── */
+.dark .btn-primary {
+  background-color: rgb(var(--brand-solid));
+}
+.dark .btn-primary:hover {
+  background-color: rgb(var(--brand-solid-hover));
+}
+.dark .btn-primary:active {
+  background-color: rgb(var(--brand-solid-hover));
+}
+.dark .chip-active {
+  background-color: rgb(var(--brand-solid));
+  border-color: rgb(var(--brand-solid-600));
+}
+.dark .skip-link {
+  background-color: rgb(var(--brand-solid));
+}
+/* 提亮后的 brand 700/800/600 用于文字与描边；作为实底（按钮/徽标/图形）时改回中深墨绿 + 白字 */
+.dark [class~='bg-brand-700'] {
+  background-color: rgb(var(--brand-solid));
+}
+.dark [class~='bg-brand-800'] {
+  background-color: rgb(var(--brand-solid-hover));
+}
+.dark [class~='bg-brand-600'] {
+  background-color: rgb(var(--brand-solid-600));
+}
+.dark [class~='hover:bg-brand-800']:hover {
+  background-color: rgb(var(--brand-solid-hover));
+}
+.dark [class~='hover:bg-brand-50']:hover {
+  background-color: rgb(var(--c-brand-50));
+}
+/* 遮罩类不跟随文字色提亮，保持深色半透明 */
+.dark [class~='bg-ink/40'],
+.dark [class~='bg-ink/55'] {
+  background-color: rgb(0 0 0 / 0.62);
+}
+.dark ::selection {
+  background-color: rgb(var(--brand-solid-600));
+  color: #fff;
+}
+.dark .shimmer {
+  background-color: rgb(255 255 255 / 0.05);
+}
+.dark .shimmer::after {
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.08) 50%, transparent 100%);
+}
+/* Toast 三种语气在深色下的实底与文字（避免 bg-ink 提亮后白字看不清） */
+.dark .toast-success {
+  background-color: rgb(var(--brand-solid));
+  border-color: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+.dark .toast-error {
+  background-color: rgb(143 42 32);
+  border-color: rgb(255 180 169 / 0.35);
+  color: #fff;
+}
+.dark .toast-info {
+  background-color: rgb(42 50 45);
+  border-color: rgb(255 255 255 / 0.12);
+  color: rgb(237 232 220);
 }
 
 @keyframes shimmer-x {
