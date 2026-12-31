@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from backend import db
+from backend.routers.users import require_reader
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -66,7 +67,8 @@ def get_recommendations_endpoint(
     limit: int = Query(12, ge=1, le=30, description="推荐数量"),
     exclude_ids: str | None = Query(None, description="逗号分隔的 work_id，用于换一批"),
 ) -> dict:
-    db_path = getattr(request.app.state, "db_path", None)
+    require_reader(request, user_id)
+    db_path = request.app.state.db_path
     user = db.get_user(user_id, db_path=db_path)
     if user is None:
         raise HTTPException(status_code=404, detail=f"用户不存在: user_id={user_id}")
@@ -114,7 +116,8 @@ def get_rankings_endpoint(
     limit: int = Query(20, ge=1, le=100, description="返回数量"),
     user_id: int | None = Query(None, description="可选，用于标记 in_shelf"),
 ) -> dict:
-    db_path = getattr(request.app.state, "db_path", None)
+    require_reader(request, user_id)
+    db_path = request.app.state.db_path
     clean_category = category.strip() if category and category.strip() else None
     shelf_set = db.get_user_shelf_book_id_set(user_id, db_path=db_path) if user_id is not None else None
 
@@ -159,7 +162,8 @@ def search_books_endpoint(
     user_id: int | None = Query(None, description="可选，同时有非空 q 时写入搜索历史"),
     limit: int = Query(20, ge=1, le=50, description="返回数量"),
 ) -> dict:
-    db_path = getattr(request.app.state, "db_path", None)
+    require_reader(request, user_id)
+    db_path = request.app.state.db_path
     clean_q = q.strip()
     clean_category = category.strip() if category and category.strip() else None
 
@@ -196,7 +200,8 @@ def get_book_detail_endpoint(
     request: Request,
     user_id: int | None = Query(None, description="可选，用于标记 in_shelf"),
 ) -> dict:
-    db_path = getattr(request.app.state, "db_path", None)
+    require_reader(request, user_id)
+    db_path = request.app.state.db_path
     detail = db.get_book_detail(book_id=book_id, user_id=user_id, db_path=db_path)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"未找到图书: book_id={book_id}")

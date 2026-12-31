@@ -8,8 +8,7 @@ import {
   Search,
   Bookmark,
   ChevronUp,
-  Plus,
-  Check,
+  LogOut,
   Menu,
   X,
   Loader2,
@@ -20,8 +19,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-vue-next'
-import { store, currentUser, switchUser, createAndSwitchUser, showToast } from '@/store/app'
-import { cleanPersona, friendlyError } from '@/utils/format'
+import { store, currentUser, signOut, showToast } from '@/store/app'
+import { cleanPersona } from '@/utils/format'
 import { isDark, toggleTheme } from '@/utils/theme'
 import { soundOn, toggleSound } from '@/utils/sound'
 import BrandMark from './BrandMark.vue'
@@ -47,9 +46,7 @@ const me = computed(() => currentUser())
 const personaLine = computed(() => cleanPersona(me.value?.persona) || '爱读书的读者')
 const accountOpen = ref(false)
 const mobileOpen = ref(false)
-const creating = ref(false)
-const switching = ref(false)
-const form = ref({ username: '', persona: '' })
+const signingOut = ref(false)
 const accountWrapRef = ref(null)
 // 书架角标弹一下（书架数量变化时触发）
 const badgePulse = ref(false)
@@ -69,44 +66,17 @@ function closeAll() {
   mobileOpen.value = false
 }
 
-async function onSwitch(user) {
-  if (user.id === store.currentUserId) {
-    closeAll()
-    return
-  }
-  switching.value = true
+async function logout() {
+  if (signingOut.value) return
+  signingOut.value = true
   try {
-    await switchUser(user.id)
+    await signOut()
     closeAll()
-    showToast(`已切换为「${user.username}」`, 'success')
-  } catch (err) {
-    showToast(friendlyError(err, '切换账号', '请再点一次重试'), 'error')
+    await router.replace({ name: 'login' })
+  } catch {
+    showToast('退出失败，请检查网络后重试', 'error')
   } finally {
-    switching.value = false
-  }
-}
-
-async function onCreate() {
-  const username = form.value.username.trim()
-  if (!username) {
-    showToast('请先输入昵称', 'error')
-    return
-  }
-  if (username.length > 32) {
-    showToast('昵称最长 32 个字符', 'error')
-    return
-  }
-  creating.value = true
-  try {
-    const { user, created } = await createAndSwitchUser(username, form.value.persona.trim())
-    form.value = { username: '', persona: '' }
-    closeAll()
-    showToast(created ? `欢迎你，${user.username}` : `已切换到「${user.username}」`, 'success')
-    router.push('/')
-  } catch (err) {
-    showToast(friendlyError(err, '创建账号', '请检查昵称后再试'), 'error')
-  } finally {
-    creating.value = false
+    signingOut.value = false
   }
 }
 
@@ -265,45 +235,11 @@ watch(
         </div>
 
         <div class="mt-5 border-t border-ink/10 pt-3">
-          <p class="px-2 pb-1.5 text-micro font-semibold tracking-wider text-ink-faint">切换账号</p>
-          <div class="space-y-0.5">
-            <button
-              v-for="u in store.users"
-              :key="`mu-${u.id}`"
-              type="button"
-              class="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors duration-150"
-              :class="u.id === store.currentUserId ? 'bg-paper-card shadow-sm ring-1 ring-ink/5' : 'hover:bg-paper-card/60'"
-              :disabled="switching"
-              @click="onSwitch(u)"
-            >
-              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" :class="avatarPalette[(u.id - 1) % avatarPalette.length]">
-                {{ u.username.slice(0, 1) }}
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-[13px] font-semibold text-ink">{{ u.username }}</span>
-                <span class="mt-0.5 block text-caption leading-snug text-ink-faint line-clamp-2">
-                  {{ cleanPersona(u.persona) || '爱读书的读者' }}
-                </span>
-              </span>
-              <Check v-if="u.id === store.currentUserId" class="h-4 w-4 shrink-0 text-brand-700" />
-            </button>
-          </div>
-
-          <div class="mt-3 px-1">
-            <input
-              v-model="form.username"
-              class="input !py-2 text-[12.5px]"
-              placeholder="或输入新昵称"
-              aria-label="新昵称"
-              maxlength="32"
-              @keydown.enter.prevent="onCreate"
-            />
-            <button type="button" class="btn-primary mt-2 w-full !py-2 text-[12.5px]" :disabled="creating" @click="onCreate">
-              <Loader2 v-if="creating" class="h-3.5 w-3.5 animate-spin" />
-              <Plus v-else class="h-3.5 w-3.5" />
-              {{ creating ? '创建中…' : '新建账号并切换' }}
-            </button>
-          </div>
+          <p class="truncate px-3 pb-1 font-semibold text-ink">{{ me?.username }}</p>
+          <button type="button" class="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-soft hover:bg-ink/5" :disabled="signingOut" @click="logout">
+            <Loader2 v-if="signingOut" class="h-4 w-4 animate-spin" />
+            <LogOut v-else class="h-4 w-4" />退出登录
+          </button>
         </div>
       </aside>
     </div>
@@ -410,13 +346,13 @@ watch(
       </button>
     </div>
 
-    <!-- 底部：当前用户 + 切换账号 -->
+    <!-- 底部：当前用户 + 账号菜单 -->
     <div ref="accountWrapRef" class="relative border-t border-ink/10 pt-3">
       <button
         type="button"
         class="group flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition duration-150 ease-smooth hover:bg-paper-card/70"
         :aria-expanded="accountOpen"
-        aria-label="切换账号"
+        :aria-label="me?.username + ' 的账号菜单'"
         @click="accountOpen = !accountOpen"
       >
         <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" :class="avatarClass">
@@ -430,56 +366,10 @@ watch(
       </button>
 
       <div v-if="accountOpen" class="card absolute bottom-full left-0 z-50 mb-2 w-[236px] animate-pop-in p-2 shadow-lift">
-        <p class="px-2 pb-1 pt-1 text-micro font-semibold tracking-wider text-ink-faint">切换账号</p>
-        <div class="max-h-[220px] space-y-0.5 overflow-y-auto scrollbar-thin">
-          <button
-            v-for="u in store.users"
-            :key="u.id"
-            type="button"
-            class="flex w-full items-start gap-2.5 rounded-xl px-2 py-2 text-left transition-colors duration-150"
-            :class="u.id === store.currentUserId ? 'bg-brand-50' : 'hover:bg-ink/5'"
-            :disabled="switching"
-            @click="onSwitch(u)"
-          >
-            <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" :class="avatarPalette[(u.id - 1) % avatarPalette.length]">
-              {{ u.username.slice(0, 1) }}
-            </span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate text-[13px] font-semibold text-ink">{{ u.username }}</span>
-              <span class="mt-0.5 block text-caption leading-snug text-ink-faint line-clamp-2">
-                {{ cleanPersona(u.persona) || '爱读书的读者' }}
-              </span>
-            </span>
-            <Check v-if="u.id === store.currentUserId" class="mt-1 h-4 w-4 shrink-0 text-brand-700" />
-          </button>
-        </div>
-
-        <div class="my-2 h-px bg-ink/5" />
-
-        <div class="px-1.5 pb-1">
-          <p class="mb-1.5 text-micro font-semibold tracking-wider text-ink-faint">新建账号</p>
-          <input
-            v-model="form.username"
-            class="input !py-1.5 text-[12.5px]"
-            placeholder="输入昵称，如：小明"
-            aria-label="新昵称"
-            maxlength="32"
-            @keydown.enter.prevent="onCreate"
-          />
-          <input
-            v-model="form.persona"
-            class="input mt-1.5 !py-1.5 text-[12.5px]"
-            placeholder="一句话喜好（可选）"
-            aria-label="一句话喜好"
-            maxlength="120"
-            @keydown.enter.prevent="onCreate"
-          />
-          <button type="button" class="btn-primary mt-2 w-full !py-1.5 text-[12.5px]" :disabled="creating" @click="onCreate">
-            <Loader2 v-if="creating" class="h-3.5 w-3.5 animate-spin" />
-            <Plus v-else class="h-3.5 w-3.5" />
-            {{ creating ? '创建中…' : '创建并切换' }}
-          </button>
-        </div>
+        <button type="button" class="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-soft hover:bg-ink/5" :disabled="signingOut" @click="logout">
+          <Loader2 v-if="signingOut" class="h-4 w-4 animate-spin" />
+          <LogOut v-else class="h-4 w-4" />退出登录
+        </button>
       </div>
     </div>
   </aside>

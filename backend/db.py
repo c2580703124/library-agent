@@ -1,4 +1,4 @@
-"""SQLite 数据库连接、幂等建表（8 张表）、演示用户播种与 CRUD 封装。"""
+"""SQLite 馆藏、读者和登录状态的存储。"""
 
 from __future__ import annotations
 
@@ -107,6 +107,21 @@ CREATE TABLE IF NOT EXISTS users (
     created_at      TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 仅在线服务使用，不写回分发给组员的馆藏库。
+CREATE TABLE IF NOT EXISTS reader_credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    salt BLOB NOT NULL,
+    password_hash BLOB NOT NULL,
+    recovery_hash BLOB NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS reader_sessions (
+    token_hash BLOB PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES reader_credentials(user_id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_user ON reader_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_session_expiry ON reader_sessions(expires_at);
+
 -- 6. 用户收藏书架表
 CREATE TABLE IF NOT EXISTS user_shelf (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -156,7 +171,34 @@ def _resolve_path(raw: str) -> Path:
 
 
 def get_db_path() -> str:
-    return str(_resolve_path(os.getenv("DB_PATH", DEFAULT_DB_PATH)))
+    source = _resolve_path(os.getenv("DB_PATH", DEFAULT_DB_PATH))
+    if source.resolve() == _resolve_path("data/library.db"):
+        return str(source.with_name("library.local.db"))
+    return str(source)
+
+
+def prepare_runtime_db() -> str:
+    """首次启动复制随仓库分发的书库。重启时绝不覆盖已有账号。"""
+    import tempfile
+
+    dest = Path(get_db_path())
+    seed = _resolve_path("data/library.db")
+    if dest != seed.with_name("library.local.db") or dest.exists() or not seed.exists():
+        return str(dest)
+    # 先写独立临时文件，再以排他方式发布，避免多进程看到未完成的数据库。
+    with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name, delete=False) as f:
+        tmp = Path(f.name)
+    try:
+        from contextlib import closing
+        with closing(get_connection(str(seed))) as src, closing(get_connection(str(tmp))) as out:
+            src.backup(out)
+        try:
+            os.link(tmp, dest)
+        except FileExistsError:
+            pass
+    finally:
+        tmp.unlink(missing_ok=True)
+    return str(dest)
 
 
 def get_covers_dir() -> Path:
@@ -216,7 +258,7 @@ def _managed_conn(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: str | None = None) -> None:
-    """幂等建齐 8 张表及索引，并幂等播种 3 个真实映射演示账号及初始搜索词。"""
+    """幂等建立馆藏、账号与会话表及索引，并幂等播种 3 个真实映射演示账号及初始搜索词。"""
     resolved = _resolve_path(db_path) if db_path else Path(get_db_path())
     resolved.parent.mkdir(parents=True, exist_ok=True)
 

@@ -25,7 +25,7 @@ const shelfPick = ref(null)
 
 // Keep only recent book IDs in this tab, scoped to the active reader and data source.
 const seenLimit = 120
-const seenKey = (uid) => `library-agent.shown-books.${api.USE_MOCK ? 'mock' : 'live'}.${uid}`
+const seenKey = (uid) => `library-agent.shown-books.live.${uid}`
 let shownIds = []
 
 function readShown(uid) {
@@ -139,7 +139,6 @@ onMounted(() => {
   loadRecommendations()
 })
 
-// switchUser bumps recVersion once the new reader's shelf has been loaded.
 watch(() => store.currentUserId, (uid) => {
   requestId++
   rec.value = null

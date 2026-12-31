@@ -7,7 +7,7 @@
 
 ## 当前界面形态（读者视角 · 左侧栏版）
 
-- **布局**：左侧固定侧栏 —— 品牌（拾页 · 智能图书馆）→ 导航（首页 / AI 导读 / 榜单 / 智能搜索 / 我的书架·角标）→ 底部小分组「答辩演示」（数据与算法）→ 当前用户卡片（点击向上弹出「切换账号 / 新建账号」）；主区是内容画布；窄屏（<1024px）变为顶部细条 + 左滑抽屉。
+- **布局**：左侧固定侧栏 —— 品牌（拾页 · 智能图书馆）→ 导航（首页 / AI 导读 / 榜单 / 智能搜索 / 我的书架·角标）→ 底部小分组「答辩演示」（数据与算法）→ 当前用户卡片（点击向上弹出「退出登录」）；主区是内容画布；窄屏（<1024px）变为顶部细条 + 左滑抽屉。
 - **首页**仍是开场页（问候 + 收藏/偏好速览 + 类目入口 + 推荐流 + 换一批）；**「开启新对话」按钮放在 AI 导读页内**，不占侧栏。
 - **面向读者收敛（默认）**：普通页面不出现 Spark / ALS / 贝叶斯 / RMSE / MAE / `use_profile` / `tool_trace` / `book_id` / 匹配度 / 加权分 / 内部编号 / Mock 徽标 / 数据集编号等技术信息。
   - 榜单页只保留读者榜单（综合口碑榜 / 高分榜 / 热度榜 + 类目筛选），不展示评估看板；
@@ -18,7 +18,7 @@
   - **`/analytics`「数据与算法」**：侧栏导航下方单独分组「答辩演示」里的入口（带「演示」小标签），普通主导航仍只有 5 项。页面展示数据规模 KPI、PySpark + MLlib ALS 评估（RMSE / MAE / 评估行数 / rank / maxIter / regParam / coldStart）、类目分布、评分区间分布、高产作者 Top 10、出版年代趋势、推荐与检索融合公式、Agent 4 个工具清单与 `tool_trace` 说明；除 KPI 与 ALS 高亮卡外，分项均为可折叠面板（`CollapsibleSection`）。
   - **AI 导读「查看思考过程」**：在隐私开关右侧的一个小开关，**默认关闭**；打开后每条助手回答下方出现可折叠的「查看思考过程 · N 步工具调用」，逐条展示工具名、摘要、参数 JSON 与本轮 `used_profile`；最后一条回答默认展开。关闭开关立即恢复读者视角（页面不出现 `tool_trace` 等字样）；开关状态保存在 localStorage。
 - 接口与 Mock 数据**未删减**：`analytics`、`tool_trace`、`strategy` 等字段仍在 API 返回里；`/analytics` 直接调用 `getAnalytics()`，AI 导读直接读取 `metadata.tool_trace`。
-- **新建账号（现场创建读者）**：侧栏左下角用户卡片 → 「切换账号」弹层底部的「新建账号」（昵称必填 + 一句话喜好可选）→ 创建并切换；移动端在抽屉底部。新账号没有历史记录，首页从「馆藏里口碑最好的书」开始（`cold_start_popular`），**收藏几本或搜索几次后**自动转为个性化推荐（`vector_category`：书架/搜索向量 + 类目偏好），推荐理由也随之变成「你常读「X」类的书」。清空登录态不会删除已创建账号（Mock 模式下存入 localStorage）。
+- **新读者**首次进入登录页，选择「立即注册」，保存恢复码后登录。首次推荐使用馆藏口碑，收藏与搜索后根据阅读行为推荐。
 - **可视化优化（P0 + P1 已实施，2026-12-29）**：按 [`docs/visual-optimization-plan.md`](docs/visual-optimization-plan.md) 落地——
   - 设计令牌：7 档字阶、AA 对比度的 `ink-faint`、`paper-card` 与纸底明度差、`success / warning / info / danger` 语义色（去掉 emerald/violet/teal 杂色）、统一圆角/阴影/动效时长与 `prefers-reduced-motion`；
   - `BookCover` 精装兜底升级（纸面颗粒、书脊高光、压印细框、加载前类目色占位 + 淡入）；`BookCard` 信息降噪（封面 88px、作者/评分/一行理由、只留「加入书架」一个主按钮、整卡可点开详情）；
@@ -42,7 +42,9 @@
 
 ---
 
-## 一、30 秒跑起来
+## 一、本地启动
+
+请先在项目根目录运行 `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`。以下命令和 Windows 脚本仅用于前端。
 
 环境要求：**Node.js 18+**（本机实测 Node 22.23 / npm 10.9），无需 Java / Spark / Python。
 
@@ -53,7 +55,7 @@ cp .env.example .env           # Windows 可手动复制；.env 已被 .gitignor
 npm run dev                    # 启动开发服务器
 ```
 
-打开 <http://localhost:5173>。默认 `VITE_USE_MOCK=true`，**不依赖后端与数据集**即可走通全部 5 个页面与 AI 对话三种场景。
+打开 <http://localhost:5173>，使用真实账号登录。
 
 其他命令：
 
@@ -76,36 +78,21 @@ npm run dev                    # 启动开发服务器
 
 ---
 
-## 二、Mock 与真实后端一键切换
+## 二、读者登录
 
-切换逻辑在 `src/api/client.js` 顶部：
+- `/login` 使用用户名和密码登录。进入页面时先查询服务端会话，旧版浏览器中的默认读者编号不再生效。
+- `/register` 创建新用户。密码 8 至 128 位，确认后复制恢复码，妥善保管，再返回登录。
+- `/forgot-password` 填写用户名、恢复码和新密码。成功后保存新恢复码，原码与所有旧会话立即失效。
+- 退出登录位于桌面侧栏底部的用户名菜单和移动端抽屉底部。请先退出再换账号。
+- `/api` 与 `/covers` 通过 Vite 代理到本机 8000 端口。账号、书架和推荐统一使用 FastAPI，旧 Mock 文件只保留为测试样例。
 
-```js
-const RAW_FLAG = import.meta.env.VITE_USE_MOCK
-export const USE_MOCK = RAW_FLAG === undefined ? true : RAW_FLAG === 'true'
-```
-
-| `frontend/.env` 配置         | 行为                                                          | 界面提示                                        |
-| -------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
-| `VITE_USE_MOCK=true`（或未配置） | 全部 14 个接口走浏览器内 Mock（`src/api/mock/`）                        | 不显示模式徽标（面向读者；可在 DevTools → Network 看有无请求判断） |
-| `VITE_USE_MOCK=false`      | 走相对路径 `/api/...`，由 Vite 代理到 FastAPI `http://localhost:8000` | 同上                                          |
-
-### 对接真实后端步骤（Day 2 联调）
-
-1. 确认后端已启动（在仓库根目录执行 `uvicorn backend.main:app --reload --port 8000`，`/api/health` 可访问）。
-2. 修改 `frontend/.env` 为 `VITE_USE_MOCK=false`（改完需**重启** `npm run dev`，Vite 只在启动时读取 `.env`）。
-3. 刷新浏览器，右上角变为「已连后端」，**组件代码一行都不用改**。
-4. 封面图通过 `/covers/<文件名>` 由后端 `StaticFiles` 提供，Vite 已配置 `/covers` 代理；`data/recommend/`（含 5 个 CSV、`audit/`、`README.md` 和 `covers/` 下 2,222 张真实封面）已放到仓库根目录，后端启动后真实封面即可显示（如 `/covers/1.jpg`、`/covers/981.webp`）。
-
-> 约定：`src/` 内**没有任何 `http://localhost:8000` 硬编码**（可用 `grep -rn "localhost:8000" src/` 验证为空），后端地址只出现在 `vite.config.js` 的 proxy 配置中。
-
----
+详见 [REST 契约](../docs/02-api-contract.md)。
 
 ## 三、目录结构
 
 ```text
 frontend/
-├── .env.example              # VITE_USE_MOCK 模板（.env 本地私有、已 gitignore）
+├── .env.example              # 前端环境说明（.env 本地私有、已 gitignore）
 ├── index.html                # 页面入口（中文标题与描述）
 ├── package.json              # 依赖与脚本
 ├── vite.config.js            # 端口 5173 + /api、/covers 代理 + @ 别名
@@ -121,7 +108,7 @@ frontend/
     ├── style.css             # 设计令牌（:root / :root.dark CSS 变量）+ 组件类 + 深色覆盖
     ├── router/index.js       # 5 个路由与页面标题
     ├── api/
-    │   ├── client.js         # 14 个接口的唯一出口，按 VITE_USE_MOCK 分流
+    │   ├── client.js         # 同源 API 客户端
     │   └── mock/
     │       ├── catalog.js    # Mock 数据：57 本书、3 个演示用户、26 类目、短评、统计 JSON
     │       └── handlers.js   # 14 个接口的本地实现（推荐/搜索/榜单/书架/对话 3 场景）
@@ -151,6 +138,7 @@ frontend/
     │   ├── SkeletonCard.vue      # 加载骨架（shimmer）
     │   └── ToastHost.vue         # 全局轻提示
     └── views/
+        ├── AuthView.vue      # 登录、注册、恢复码与密码重置
         ├── HomeView.vue      # 首页（开场页）：轻量欢迎区 + 速览胶囊、8 热门类目 + 全部类目面板、推荐流（交错淡入）、换一批
         ├── RankingsView.vue  # 榜单：下划线 Tab（综合口碑榜 / 高分榜 / 热度榜）+ 类目面板 + Top3 领奖台 + 紧凑行
         ├── SearchView.vue    # 智能搜索：药丸大搜索框 + 聚焦个性化面板、智能匹配/仅按关键词、类目面板与最低星级、已选条件 chips、命中高亮、无结果相近主题引导
@@ -185,9 +173,9 @@ frontend/
 
 ---
 
-## 五、Mock 数据说明（`src/api/mock/`）
+## 五、旧版 Mock 测试样例（不会在读者页面加载）（`src/api/mock/`）
 
-Mock 数据 100% 遵循 `docs/02-api-contract.md` 的字段与口径：**5 星制**、**26 个官方类目**、`cover_url` 一律为 `/covers/<文件名>`、`source_url` 保留 NeoDB 原条目形态。
+旧版 Mock 数据采用原来的图书字段：**5 星制**、**26 个官方类目**、`cover_url` 一律为 `/covers/<文件名>`、`source_url` 保留 NeoDB 原条目形态。
 
 - **57 本图书**：覆盖全部 26 个类目，`id` 使用真实 `work_id` 形态（允许跳号）；其中 `1`《"笨办法"学Python》、`42`《Python编程：从入门到实践》、`310`《嫌疑人X的献身》、`318`《白夜行》、`425`《活着》与 `docs/02` 示例及 B 的 Agent Mock 完全一致。
 - **3 个演示用户**（同 `shared/constants.py`）：`1 #865 编程与投资读者`、`2 #1436 推理悬疑迷`、`3 #1262 中国文学读者`，各有 8 本 `seed` 初始书架与 2 条初始搜索词；可新建任意昵称的轻量账号（`dataset_user_id = null`，首页自动走冷启动策略）。
@@ -212,7 +200,7 @@ Mock 状态保存在浏览器 `localStorage`，**刷新页面 / 重启 dev serve
   ```js
   localStorage.removeItem('library-agent.mock-state-v2'); location.reload()
   ```
-- 其他本地存储键：`library-agent.currentUserId`（当前演示账号）、`library-agent.useProfile`（隐私开关状态）。
+- 旧版中曾使用 `library-agent.currentUserId`。当前版本忽略它，仅保留 `library-agent.useProfile`（隐私开关状态）。
 
 ---
 
@@ -222,8 +210,12 @@ Mock 状态保存在浏览器 `localStorage`，**刷新页面 / 重启 dev serve
 | # | 接口 | client.js 函数 | 主要使用页面 |
 | --- | --- | --- | --- |
 | 1 | `GET /api/health` | `getHealth()` | 预留（可在联调时自检） |
-| 2 | `GET /api/users` | `getUsers()` | 全局初始化 / 账号切换器 |
-| 3 | `POST /api/users` | `createUser({username, persona})` | 账号切换器「新建轻量账号」 |
+| 2、3 | `GET/POST /api/users` | 仅兼容路径 | 见接口文档 |
+| 15 | `GET /api/auth/me` | `getSession()` | 会话检查 |
+| 16 | `POST /api/auth/register` | `register()` | 注册 |
+| 17 | `POST /api/auth/login` | `login()` | 登录 |
+| 18 | `POST /api/auth/logout` | `logout()` | 退出 |
+| 19 | `POST /api/auth/reset-password` | `resetPassword()` | 找回密码 |
 | 4 | `GET /api/books/categories` | `getCategories()` | 首页类目书量 |
 | 5 | `GET /api/books/recommendations` | `getRecommendations({user_id, limit, exclude_ids})` | 首页推荐流 / 换一批 |
 | 6 | `GET /api/books/rankings` | `getRankings({type, category, limit, user_id})` | 排行榜 |
@@ -252,7 +244,9 @@ Mock 状态保存在浏览器 `localStorage`，**刷新页面 / 重启 dev serve
 
 ## 七、自测与验收情况
 
-已完成的自动 / 半自动验证（Role D 本地）：
+账号功能可运行 `python -m unittest backend.test_auth`（项目根目录），并在浏览器中核对注册、退出、恢复码更换及新密码登录。
+
+以下为账号改版前的历史验证记录（Role D 本地）。
 
 - [x] `npm install` 正常；`npm run build` **零报错**（约 7 秒，主包 gzip 约 82 KB）。
 - [x] `npm run dev` 在 `5173` 启动，5 个路由均可访问。
@@ -313,13 +307,15 @@ Mock 状态保存在浏览器 `localStorage`，**刷新页面 / 重启 dev serve
 ## 八、常见问题（FAQ）
 
 **Q1：为什么页面上的封面都是我生成的「精装书封」而不是真实图片？**
-A：两种原因都属于预期：① Mock 模式下没有后端静态目录，`/covers/x.jpg` 取不到 → 自动降级；② 后端未启动时 `/covers` 代理无响应。数据集（含 2,222 张真实封面）现已放到 `data/recommend/`，启动后端并把 `VITE_USE_MOCK=false` 后就会显示真实封面；个别书没有封面或加载失败时仍会优雅降级为精装书封。
+确认 FastAPI 运行正常，检查本地封面目录与 /covers 静态挂载。
 
-**Q2：切到 `VITE_USE_MOCK=false` 后页面提示「无法连接数据服务」？**
-A：后端未启动或端口不是 8000。先确认 `http://localhost:8000/api/health` 可访问，再刷新。若暂时没有后端，把 `frontend/.env` 改回 `true` 并重启 dev server。
+**Q2：页面提示无法连接拾页？**
 
-**Q3：我在首页/书架加的书，刷新后还在吗？在真实后端下呢？**
-A：Mock 模式已做 localStorage 持久化，刷新仍在；重置方法见第五节。真实后端下由 SQLite `user_shelf` 持久化，与浏览器无关。
+先检查 `http://127.0.0.1:8000/api/health`，再检查 Vite 代理。
+
+**Q3：刷新或退出后书架会丢失吗？**
+
+书架由服务端 SQLite 保存，使用同一账号登录即可读取。
 
 **Q4：新建的账号在首页为什么是「冷启动热门」？**
 A：新账号没有 `dataset_user_id`，没有 ALS 离线预测记录，也没有书架与搜索历史，符合契约的 `cold_start_popular` 策略。给它加几本书或搜索几次后再回首页，就会切换为 `vector_category` 等策略。
@@ -340,8 +336,8 @@ A：`preview` 不会启动 dev 代理，仅用于检查构建产物。联调和�
 
 ## 九、答辩演示建议路径（约 2 分钟）
 
-1. **首页**（开场页，默认 `编程与投资读者`）：指出顶部问候、阅读速览与每本书的推荐理由；点一次「换一批」→ 书单整体换新。
-2. 点侧栏左下角账号卡片，切换到 `推理悬疑迷`：首页问候与推荐流立刻变成推理 / 武侠向，侧栏书架角标随之变化。
+1. 注册个人账号，保存恢复码后登录。介绍推荐理由并尝试换一批。
+2. 搜索科幻，收藏《三体》，回到首页比较推荐书单。
 3. **榜单**页：切换「综合口碑榜 / 高分榜 / 热度榜」与类目筛选。
 4. **AI 导读**：先点 `最近想看点有意思的书` → 出现 4 个可点方向（先追问再推荐）；点「烧脑推理小说」→ 两张带 `#1 #2` 的书卡；再说 `把第二本加到我的书架` → 绿色「已将《…》加入你的书架」+ 侧栏角标 +1；页内右上角「开启新对话」可清空重来。
 5. 切到 **我的书架**：先看顶部「你的阅读构成」（类目环图、主题词云、年代分布），点一个主题词云可跳搜索；再点右上角「书脊」看一层层立在木层板上的书脊；点任意书脊，书本先被「抽出」，右侧滑入详情抽屉（简介、二三级标签、打开原条目、读者短评、相似书）；按 Esc 把书放回书架。侧栏底部可顺手打开「翻页音效」听纸页声（默认关）。

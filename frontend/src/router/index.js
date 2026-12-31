@@ -1,6 +1,11 @@
+import { store, initStore, clearReader } from '@/store/app'
 import { createRouter, createWebHistory } from 'vue-router'
 
 const routes = [
+  ...[['login', '登录'], ['register', '注册'], ['forgot-password', '找回密码']].map(([name, title]) => ({
+    path: '/' + name, name, meta: { title, auth: true },
+    component: () => import('@/views/AuthView.vue'),
+  })),
   {
     path: '/',
     name: 'home',
@@ -54,6 +59,19 @@ const router = createRouter({
     if (savedPosition) return savedPosition
     return { top: 0 }
   },
+})
+
+router.beforeEach(async (to) => {
+  if (!store.ready) await initStore()
+  if (store.currentUserId) return to.meta.auth ? '/' : true
+  if (!to.meta.auth) {
+    return { name: 'login', query: to.name && to.name !== 'home' ? { next: to.name } : {}, replace: true }
+  }
+})
+
+window.addEventListener('shiye:session-invalid', () => {
+  clearReader()
+  router.replace({ name: 'login' })
 })
 
 router.afterEach((to) => {
