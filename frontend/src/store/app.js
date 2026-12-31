@@ -1,11 +1,11 @@
 import { reactive } from 'vue'
 import * as api from '@/api/client'
 
-const LS_USER_KEY = 'library-agent.currentUserId'
+const SESSION_EVENT = 'shiye.session.changed'
 
 // 只控制本浏览器的展示。搜索记录和推荐画像仍由后端维护。
 const hiddenByUser = reactive(new Map())
-const hiddenKey = (id) => `library-agent.hidden-searches.${api.USE_MOCK ? 'mock' : 'live'}.${id}`
+const hiddenKey = (id) => `library-agent.hidden-searches.live.${id}`
 
 function hiddenFor(id) {
   if (!hiddenByUser.has(id)) {
@@ -47,7 +47,8 @@ export const store = reactive({
   ready: false,
   loading: false,
   error: '',
-  users: [],
+  reader: null,
+  chat: null,
   currentUserId: null,
   shelfIds: [],
   shelfCount: 0,
@@ -62,7 +63,7 @@ export const store = reactive({
 })
 
 export function currentUser() {
-  return store.users.find((u) => u.id === store.currentUserId) || null
+  return store.reader
 }
 
 export function isInShelf(bookId) {
@@ -74,13 +75,8 @@ export async function initStore() {
   store.loading = true
   store.error = ''
   try {
-    const { users } = await api.getUsers()
-    store.users = users || []
-    const saved = Number(localStorage.getItem(LS_USER_KEY))
-    const found = store.users.find((u) => u.id === saved)
-    store.currentUserId = found ? found.id : (store.users[0]?.id ?? null)
-    if (store.currentUserId) localStorage.setItem(LS_USER_KEY, String(store.currentUserId))
-    await refreshShelf()
+    const { user } = await api.getSession()
+    if (user) await useReader(user)
     store.ready = true
   } catch (err) {
     store.error = err?.message || '初始化失败，请检查后端服务是否已启动'
@@ -99,7 +95,7 @@ export async function refreshShelf(targetUserId = store.currentUserId) {
       store.shelfIds = ids
       store.shelfCount = total
     }
-    const u = store.users.find((x) => x.id === targetUserId)
+    const u = store.reader?.id === targetUserId ? store.reader : null
     if (u) u.shelf_count = total
     return { ids, total }
   } catch {
@@ -108,32 +104,47 @@ export async function refreshShelf(targetUserId = store.currentUserId) {
   }
 }
 
-export async function switchUser(userId) {
-  const nextId = Number(userId)
-  if (!nextId || nextId === store.currentUserId) return
-  localStorage.setItem(LS_USER_KEY, String(nextId))
-  const shelf = await refreshShelf(nextId)
-  // 同一 tick 更新 userId 与版本信号，避免 HomeView watcher 重复拉取推荐
-  store.currentUserId = nextId
-  if (shelf) {
-    store.shelfIds = shelf.ids
-    store.shelfCount = shelf.total
-  }
-  store.shelfVersion += 1
-  store.recVersion += 1
+async function useReader(user) {
+  store.reader = user
+  store.currentUserId = user.id
+  await refreshShelf()
 }
 
-export async function createAndSwitchUser(username, persona = '') {
-  const { user, created } = await api.createUser({ username, persona })
-  store.users = store.users.some((u) => u.id === user.id) ? store.users : [...store.users, user]
-  await switchUser(user.id)
-  return { user, created }
+export function clearReader() {
+  store.reader = null
+  store.chat = null
+  store.currentUserId = null
+  store.shelfIds = []
+  store.shelfCount = 0
+  closeBook()
+  hideToast()
 }
 
-export async function reloadUsers() {
-  const { users } = await api.getUsers()
-  store.users = users || []
+export function notifySessionChange() {
+  // 只通知同源标签页，不在脚本可读的存储里保存任何凭据。
+  try { localStorage.setItem(SESSION_EVENT, String(Date.now())) } catch { /* 存储可能被禁用 */ }
 }
+
+export async function signIn(credentials) {
+  const { user } = await api.login(credentials)
+  store.error = ''
+  store.ready = true
+  await useReader(user)
+  notifySessionChange()
+}
+
+export async function signOut() {
+  await api.logout()
+  clearReader()
+  notifySessionChange()
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === SESSION_EVENT && store.currentUserId) window.location.reload()
+})
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) window.location.reload()
+})
 
 /** 书架发生变化（手动/AI 添加、移除）后调用：刷新角标 + 通知首页重算推荐 */
 export async function notifyShelfChanged() {

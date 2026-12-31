@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from backend import db
+from backend.routers.users import require_reader
 from backend.fallbacks import resolve_run_agent
 from shared.schemas import ChatRequest, ChatResponse
 
@@ -45,7 +46,8 @@ def get_chat_history_endpoint(
     user_id: int = Query(..., description="用户 ID"),
     session_id: str | None = Query(None, description="可选会话 ID"),
 ) -> dict:
-    db_path = getattr(request.app.state, "db_path", None)
+    require_reader(request, user_id)
+    db_path = request.app.state.db_path
     if db.get_user(user_id, db_path=db_path) is None:
         raise HTTPException(status_code=404, detail=f"用户不存在: user_id={user_id}")
     resolved_session, messages = db.get_chat_history(
@@ -62,7 +64,8 @@ def get_chat_history_endpoint(
 
 @router.post("", response_model=ChatResponse)
 def chat_endpoint(payload: ChatRequest, request: Request) -> ChatResponse:
-    db_path = getattr(request.app.state, "db_path", None)
+    require_reader(request, payload.user_id)
+    db_path = request.app.state.db_path
     user = db.get_user(payload.user_id, db_path=db_path)
     if user is None:
         raise HTTPException(status_code=404, detail=f"用户不存在: user_id={payload.user_id}")
@@ -102,7 +105,7 @@ def chat_endpoint(payload: ChatRequest, request: Request) -> ChatResponse:
 
     def _cb_add_to_shelf(user_id: int, book_id: int, source: str = "agent") -> dict[str, Any]:
         # 强制使用 source="agent"，避免 Agent 误传其他来源
-        res = db.add_to_shelf(user_id=user_id, book_id=book_id, source="agent", db_path=db_path)
+        res = db.add_to_shelf(user_id=payload.user_id, book_id=book_id, source="agent", db_path=db_path)
         return {
             "book_id": int(res["book_id"]),
             "title": str(res["title"]),

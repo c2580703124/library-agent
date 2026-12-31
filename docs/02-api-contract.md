@@ -1,4 +1,4 @@
-# 02 — 前后端 REST API 契约（v2.0）
+# 02 — 前后端 REST API 契约（v2.2）
 
 本文件是 **C（后端 FastAPI）** 与 **D（前端 Vue 3）** 之间的唯一接口契约。
 
@@ -7,7 +7,7 @@
 - **静态封面路径**：`/covers/<文件名>`（如 `/covers/1.jpg`、`/covers/981.webp`，由 FastAPI `StaticFiles(directory=COVERS_DIR)` 提供）
 - **评分制**：全站统一 **5 星制（`0.0 ~ 5.0`）**
 - **响应方式**：全部为普通 JSON 同步响应（**不使用 SSE 流式输出**）
-- **错误响应格式**：HTTP `400 / 404 / 422 / 500`，Body 为 `{ "detail": "人类可读的错误原因描述" }`
+- **错误响应格式**：HTTP `400 / 401 / 403 / 404 / 409 / 422 / 429 / 500`，Body 为 `{ "detail": "人类可读的错误原因描述" }`
 
 ---
 
@@ -62,13 +62,13 @@
 
 ---
 
-## 二、接口总览清单（共 14 个）
+## 二、接口总览清单（共 19 个）
 
 | # | Method | 路径 | 说明 |
 | --- | --- | --- | --- |
 | 1 | `GET` | `/api/health` | 健康检查（书量、向量、ALS 数据状态） |
-| 2 | `GET` | `/api/users` | 获取全部演示/已创建用户列表 |
-| 3 | `POST` | `/api/users` | 按昵称切换或新建轻量账号（get-or-create） |
+| 2 | `GET` | `/api/users` | 仅返回当前读者（需登录） |
+| 3 | `POST` | `/api/users` | 注册兼容路径，密码必填，不允许按昵称切换 |
 | 4 | `GET` | `/api/books/categories` | 获取全部 26 个主类目及各自书量 |
 | 5 | `GET` | `/api/books/recommendations` | 首页三路融合推荐（支持“换一批”与 `exclude_ids`） |
 | 6 | `GET` | `/api/books/rankings` | 排行榜（加权星级 / 均星 / 热度，可按类目筛选） |
@@ -80,6 +80,11 @@
 | 12 | `DELETE` | `/api/shelf/{book_id}` | 从书架移除 |
 | 13 | `GET` | `/api/chat/history` | 获取用户某会话的历史消息 |
 | 14 | `POST` | `/api/chat` | 发送对话消息给 AI 导读 Agent |
+| 15 | `GET` | `/api/auth/me` | 检查当前会话 |
+| 16 | `POST` | `/api/auth/register` | 新建账号并签发一次性恢复码 |
+| 17 | `POST` | `/api/auth/login` | 核验密码并设置 Cookie |
+| 18 | `POST` | `/api/auth/logout` | 撤销当前会话 |
+| 19 | `POST` | `/api/auth/reset-password` | 凭恢复码更换密码 |
 
 > **路由顺序铁律（C 必看）**：`/api/books/categories`、`/recommendations`、`/rankings`、`/analytics`、`/search` **必须注册在 `/api/books/{book_id}` 之前**。
 
@@ -101,25 +106,12 @@
 ```
 
 ### 2. `GET /api/users`
-```json
-{
-  "users": [
-    { "id": 1, "dataset_user_id": 865, "username": "编程与投资读者", "persona": "偏爱编程技术、投资理财与经典名著（真实用户 #865）", "liked_tags": "编程|投资|经典名著", "shelf_count": 8, "created_at": "2026-12-28 09:30:00" },
-    { "id": 2, "dataset_user_id": 1436, "username": "推理悬疑迷", "persona": "钟爱推理悬疑、经典名著与武侠小说（真实用户 #1436）", "liked_tags": "推理|经典名著|武侠小说", "shelf_count": 8, "created_at": "2026-12-28 09:30:00" },
-    { "id": 3, "dataset_user_id": 1262, "username": "中国文学读者", "persona": "偏爱中国文学、经典名著与深度叙事（真实用户 #1262）", "liked_tags": "中国文学|经典名著|推理", "shelf_count": 8, "created_at": "2026-12-28 09:30:00" }
-  ]
-}
-```
+
+需要登录。响应 `{"users":[UserInfo]}` 中只有当前用户，页面初始化请使用第 15 个接口。
 
 ### 3. `POST /api/users`
-请求体：`{ "username": "小明", "persona": "喜欢轻松好读的绘本与随笔" }`
-响应 `200`（已存在则 `created: false`）：
-```json
-{
-  "user": { "id": 4, "dataset_user_id": null, "username": "小明", "persona": "喜欢轻松好读的绘本与随笔", "liked_tags": "", "shelf_count": 0, "created_at": "2026-12-28 10:05:00" },
-  "created": true
-}
-```
+
+注册的兼容路径，入参和返回值见第 16 个接口。仅提交昵称会收到 422。重名返回 409，不会取得已有读者的账号。
 
 ### 4. `GET /api/books/categories`
 ```json
@@ -311,9 +303,26 @@
 
 ---
 
-## 四、前端 Mock 切换指引（D 专用）
+### 15 至 19. 读者会话与恢复码
 
-D 在 `frontend/src/api/client.js` 中通过 `import.meta.env.VITE_USE_MOCK === 'true'` 切换 Mock 与真实后端；Mock 数据必须 100% 遵循本文件 5 星制、26 类目、真实 `BookCard` / `BookReviewItem` 与 3 种 `/api/chat` 场景。
+前端和后端同源部署，开发时通过 Vite 转发。所有 POST、DELETE 都带 `X-Shiye-Client: web`，有请求体时发送 JSON。客户端使用浏览器 Cookie，联调脚本请复用同一 HTTP 客户端的 Cookie 容器。不要把密码、会话或恢复码放在 URL、日志和前端持久化存储中。
 
-- **默认值注意**：`frontend/src/api/client.js` 在未配置 `VITE_USE_MOCK` 时默认走 Mock（`true`）；与真实 FastAPI 联调时，必须在 `frontend/.env` 设置 `VITE_USE_MOCK=false` 并**重启** `npm run dev`（Vite 仅在启动时读取 `.env`）。
-- **读者视角界面与答辩技术入口（方案 B）**：主导航保持面向读者的清爽体验；同时在侧栏低调入口提供独立路由 **`/analytics`（`AnalyticsView.vue`）** 调用 `GET /api/books/analytics` 展示 PySpark/ALS 评估指标，在 `ChatView.vue` 内提供可折叠 **`ToolTrace.vue`（「查看思考过程」）** 展示 `tool_trace` 与 `used_profile`。后端 14 个接口与 `client.js` 契约字段全部完整保留。
+| 请求 | JSON 字段 | HTTP 200 |
+| --- | --- | --- |
+| GET /api/auth/me | 无 | `{"user":null}` 表示未登录或过期，否则为 `{"user":UserInfo}` |
+| POST /api/auth/register | username、password，可选 persona | `{"user":UserInfo,"created":true,"recovery_code":string}`，需另行登录 |
+| POST /api/auth/login | username、password | `{"user":UserInfo}`，设置 `shiye_session` |
+| POST /api/auth/logout | 无 | `{"ok":true}`，清理当前 Cookie 及服务端会话 |
+| POST /api/auth/reset-password | username、recovery_code、password（新密码） | `{"recovery_code":string}`，立即撤销该账号的全部会话并作废旧码 |
+
+- 用户名经过 NFKC 规范化并去掉首尾空格，1 至 32 个可见字符，区分大小写。密码 8 至 128 个字符，不能全为空白。persona 最多 120 字。
+- 恢复码是 32 位随机十六进制字符串，显示时每四位一组。输入时可省略连字符，字母不区分大小写。注册或重置后只返回一次，请提示读者妥善保管。无短信或邮件找回通道。
+- 会话有效期 12 小时，Cookie 限定 /api，HttpOnly、SameSite=Strict，HTTPS 下设置 Secure。公网部署必须启用 HTTPS，并正确配置可信反向代理和转发协议。
+- 第 2、5、6、8 至 14 个接口需要登录。保留原有 user_id 参数，传值必须与会话一致。未登录或登录失败返回 401，账号不匹配或缺少写入请求头返回 403。恢复码无效返回 400，参数错误返回 422。单进程内，同一来源 IP 的登录、注册和重置合计每分钟最多 30 次，超过返回 429。
+- 原始演示账号没有密码，保留其书架和历史，禁止用同名注册接管。测试请先新建个人账号。
+
+## 四、前端联调
+
+启动 FastAPI 后运行前端。首次打开进入 `/login`，从这里进入 `/register` 或 `/forgot-password`。登录后请求个人书架、首页推荐和 AI 导读。未登录时打开个人页面会跳转到登录页。侧栏底部账号菜单支持退出。移动端从左侧抽屉退出。原 Mock 数据仅保留为历史样例，页面统一调用真实后端。
+
+推荐看板位于 `/analytics`，推荐原理演示位于 `/algorithm`。聊天仍支持 `use_profile` 和工具调用记录。

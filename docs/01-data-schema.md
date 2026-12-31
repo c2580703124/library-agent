@@ -252,3 +252,27 @@ A 的 `spark_als_pipeline.py` 输出如下固定 JSON，供 `GET /api/books/anal
 | `data/book_topics.csv` | 2,026 行（含表头） | 一级 26 主类目 / 二级 106 标准主题 / 三级细标签的可读快照（供人工核验与答辩展示，在线服务不读取） |
 
 > **部署与降级约定**：`recommend_candidates.npz` 与 `book_detail_tags.json` 必须与 `data/library.db` 放在**同一目录**（默认均为 `data/`）。若缺失任意旁路文件，`BookSearchEngine` 自动平滑降级回 v2.0 SQLite 显式 ALS + 主类目偏好逻辑，不会抛异常。
+
+## 在线读者账号扩展（v2.2）
+
+离线交付仍为 8 张业务表。默认启动 FastAPI 时，首次从 `data/library.db` 复制到 `data/library.local.db`，后续在本地库中保存账号、书架、对话和搜索。运行库及其日志已排除在 Git 外，不能随联调包分发。仅更新离线文件不会覆盖已有账号。更换馆藏时先备份运行库，按作品编号迁移馆藏与推荐表。若明确配置了其他 DB_PATH，则直接使用该路径，须自行保护该文件。
+
+后端在运行库中幂等增加以下两张表。凭据通过 user_id 关联 users，新注册读者没有历史评分映射。密码以独立随机盐和 PBKDF2-HMAC-SHA256（600,000 次）派生，恢复码和会话令牌仅存 SHA-256 摘要。重置时在同一事务内更新凭据并删除该读者所有会话。
+
+```sql
+CREATE TABLE IF NOT EXISTS reader_credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    salt BLOB NOT NULL,
+    password_hash BLOB NOT NULL,
+    recovery_hash BLOB NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS reader_sessions (
+    token_hash BLOB PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES reader_credentials(user_id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_user ON reader_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_session_expiry ON reader_sessions(expires_at);
+```
+
+读者接口和错误码见 [账号契约](02-api-contract.md)。收藏、搜索和对话仍沿用原有 users.id。

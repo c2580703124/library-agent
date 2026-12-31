@@ -42,9 +42,10 @@ pip install -r requirements-spark.txt
 ```bash
 cd frontend
 npm install
-cp .env.example .env   # 联调真实后端时请将 VITE_USE_MOCK 改为 false（未设置时默认为 true）并重启 npm run dev
 npm run dev
 ```
+首次访问请注册并保存一次性恢复码，再用密码登录。运行数据默认保存在 `data/library.local.db`，请勿分发。
+
 访问 `http://localhost:5173`（Vite 自动将 `/api` 和 `/covers` 代理至 `http://localhost:8000`）。
 
 ---
@@ -55,8 +56,8 @@ npm run dev
 | --- | --- | --- | --- |
 | **A：数据与 Spark ALS 算法** | `feat/data-spark` | `data_pipeline/`、`data/`（产出物） | PySpark ALS 协同过滤与评估、向量建库、入库与在线三路融合推荐 |
 | **B：AI Agent 与工具核心** | `feat/agent` | `agent/` | DeepSeek Tool Calling 对话引擎、4 工具（含短评核验）、隐私开关 |
-| **C：后端接口与集成（组长）** | `feat/backend` | `backend/` 及公共契约区 | FastAPI 14 接口、`/covers` 静态挂载、SQLite 8 表、统筹 PR 与联调 |
-| **D：前端界面与演示** | `feat/frontend` | `frontend/` | Vue 3 + Tailwind Web 应用、真实封面、Mock 开发与答辩演示 |
+| **C：后端接口与集成（组长）** | `feat/backend` | `backend/` 及公共契约区 | FastAPI 19 接口、`/covers` 静态挂载、SQLite 8 张业务表和 2 张认证表、统筹 PR 与联调 |
+| **D：前端界面与演示** | `feat/frontend` | `frontend/` | Vue 3 + Tailwind Web 应用、真实封面、账号页面与答辩演示 |
 
 > **协作铁律**：所有成员与 AI Agent 开发前**必须先阅读** [AGENTS.md](AGENTS.md)，严禁直接推送 `main` 或跨目录修改他人代码。
 
@@ -66,7 +67,7 @@ npm run dev
 
 - [AGENTS.md](AGENTS.md) — 全局开发宪法与红线（v2.1，兼容 v2.0 契约）
 - [docs/01-data-schema.md](docs/01-data-schema.md) — 8 张 SQLite 表结构、26 类目、3 个真实演示用户、ALS 与向量产物契约
-- [docs/02-api-contract.md](docs/02-api-contract.md) — 14 个 REST API 契约、`/covers` 静态资源与 3 种聊天响应示例
+- [docs/02-api-contract.md](docs/02-api-contract.md) — 19 个 REST API 契约、`/covers` 静态资源与 3 种聊天响应示例
 - [docs/03-agent-and-algo-interface.md](docs/03-agent-and-algo-interface.md) — `BookSearchEngine`、`run_agent` 函数签名与 Tool Schema
 - [docs/04-tasks/role-A-data-spark.md](docs/04-tasks/role-A-data-spark.md) — Role A 任务书
 - [docs/04-tasks/role-B-agent.md](docs/04-tasks/role-B-agent.md) — Role B 任务书

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from 'vue'
 import {
   Sparkles,
   Send,
@@ -17,17 +17,30 @@ import { store, notifyShelfChanged, showToast } from '@/store/app'
 import { friendlyError } from '@/utils/format'
 import BookCard from '@/components/BookCard.vue'
 import ToolTrace from '@/components/ToolTrace.vue'
+import AssistantText from '@/components/AssistantText.vue'
 
-const sessionId = ref('')
-const messages = ref([])
-const loadingHistory = ref(false)
-const sending = ref(false)
-const input = ref('')
+// 对话跟随当前登录的读者，切换路由时保留未完成的请求和输入草稿。
+// 退出登录时由 clearReader 释放，不将聊天内容写入浏览器存储。
+if (store.chat?.uid !== store.currentUserId) {
+  store.chat = {
+    uid: store.currentUserId,
+    sessionId: '',
+    messages: [],
+    loadingHistory: false,
+    historyError: false,
+    sending: false,
+    input: '',
+    localSeq: -1,
+    scrollTop: null,
+  }
+}
+const chat = store.chat
+const { sessionId, messages, loadingHistory, historyError, sending, input } = toRefs(chat)
+const isCurrent = () => store.chat === chat && store.currentUserId === chat.uid
 const listRef = ref(null)
 const useProfile = ref(localStorage.getItem('library-agent.useProfile') !== 'false')
 // 答辩演示开关：默认关闭以保持读者视角，打开后每条回答下方可展开 tool_trace
 const showTrace = ref(localStorage.getItem('library-agent.showTrace') === 'true')
-let localSeq = -1
 
 // 最后一条助手回答的下标：展开思考过程时默认展开它
 const lastAssistantIndex = computed(() => {
@@ -60,28 +73,23 @@ const lastRecommended = computed(() => {
   return []
 })
 
-function defaultSession(uid) {
-  return `sess-user${uid}-default`
-}
-
 async function loadHistory() {
-  if (!store.currentUserId) return
+  if (!isCurrent() || loadingHistory.value) return
   loadingHistory.value = true
+  historyError.value = false
   try {
-    const data = await api.getChatHistory(store.currentUserId, sessionId.value)
-    messages.value = data.messages || []
+    // 省略 session_id，由后端返回当前读者最后使用的会话，新读者得到默认会话。
+    const data = await api.getChatHistory(chat.uid)
+    if (!isCurrent()) return
+    if (!data.session_id || !Array.isArray(data.messages)) throw new Error('无效的对话记录')
+    sessionId.value = data.session_id
+    messages.value = data.messages
   } catch {
-    messages.value = []
+    historyError.value = true
   } finally {
     loadingHistory.value = false
     scrollToBottom()
   }
-}
-
-function initSession() {
-  sessionId.value = defaultSession(store.currentUserId)
-  messages.value = []
-  loadHistory()
 }
 
 function scrollToBottom() {
@@ -106,7 +114,8 @@ function toggleTrace() {
 }
 
 function newSession() {
-  if (sending.value) return
+  if (sending.value || loadingHistory.value) return
+  historyError.value = false
   sessionId.value = `sess-user${store.currentUserId}-${Date.now().toString(36)}`
   messages.value = []
   input.value = ''
@@ -116,7 +125,7 @@ function newSession() {
 
 async function send(text) {
   const content = (typeof text === 'string' ? text : input.value).trim()
-  if (!content || sending.value) return
+  if (!content || sending.value || !sessionId.value || !isCurrent()) return
   if (content.length > 2000) {
     showToast('消息最长 2000 字', 'error')
     return
@@ -130,7 +139,7 @@ async function send(text) {
   const mapping = lastRecommended.value
 
   input.value = ''
-  const optimistic = { id: localSeq--, role: 'user', content, metadata: {}, created_at: '', pending: true }
+  const optimistic = { id: chat.localSeq--, role: 'user', content, metadata: {}, created_at: '', pending: true }
   messages.value.push(optimistic)
   sending.value = true
   scrollToBottom()
@@ -145,10 +154,12 @@ async function send(text) {
       last_recommended_books: mapping.length ? mapping : null,
     })
 
+    if (!isCurrent()) return
     // 以服务端持久化的会话历史为准（拿到真实消息 id 与时间）
     let replaced = false
     try {
       const hist = await api.getChatHistory(uid, sid)
+      if (!isCurrent()) return
       if (hist.messages?.length) {
         messages.value = hist.messages
         replaced = true
@@ -156,11 +167,12 @@ async function send(text) {
     } catch {
       /* 历史接口异常时用本地拼装兜底 */
     }
+    if (!isCurrent()) return
     if (!replaced) {
-      messages.value = messages.value.filter((m) => m !== optimistic)
-      messages.value.push({ id: localSeq--, role: 'user', content, metadata: {}, created_at: '' })
+      messages.value = messages.value.filter((m) => m.id !== optimistic.id)
+      messages.value.push({ id: chat.localSeq--, role: 'user', content, metadata: {}, created_at: '' })
       messages.value.push({
-        id: localSeq--,
+        id: chat.localSeq--,
         role: 'assistant',
         content: res.reply,
         metadata: {
@@ -175,14 +187,16 @@ async function send(text) {
 
     if (res.shelf_updated?.length) {
       await notifyShelfChanged()
+      if (!isCurrent()) return
       const first = res.shelf_updated[0]
       showToast(first.action === 'added' ? `已把《${first.title}》加入书架` : `《${first.title}》已在书架中`, 'success')
     }
   } catch (err) {
-    messages.value = messages.value.filter((m) => m !== optimistic)
-    messages.value.push({ id: localSeq--, role: 'user', content, metadata: {}, created_at: '' })
+    if (!isCurrent()) return
+    messages.value = messages.value.filter((m) => m.id !== optimistic.id)
+    messages.value.push({ id: chat.localSeq--, role: 'user', content, metadata: {}, created_at: '' })
     messages.value.push({
-      id: localSeq--,
+      id: chat.localSeq--,
       role: 'assistant',
       content: `抱歉，我这边暂时没能回答：${friendlyError(err, '发送消息', '请再发一次试试')}`,
       metadata: { error: true },
@@ -191,6 +205,7 @@ async function send(text) {
     showToast(friendlyError(err, '发送消息', '请再发一次试试'), 'error')
   } finally {
     sending.value = false
+    chat.scrollTop = null
     scrollToBottom()
   }
 }
@@ -205,16 +220,18 @@ function onEnter(e) {
 }
 
 onMounted(() => {
-  initSession()
+  if (!sessionId.value && !loadingHistory.value) {
+    loadHistory()
+  } else if (chat.scrollTop != null && listRef.value) {
+    listRef.value.scrollTop = chat.scrollTop
+  } else {
+    scrollToBottom()
+  }
 })
 
-watch(
-  () => store.currentUserId,
-  (uid, old) => {
-    if (!uid || !old) return
-    initSession()
-  },
-)
+onBeforeUnmount(() => {
+  chat.scrollTop = loadingHistory.value || sending.value ? null : listRef.value?.scrollTop
+})
 
 watch(
   () => [messages.value.length, sending.value],
@@ -234,7 +251,7 @@ watch(
             不知道读什么、想找某类书，或者想让我推荐几本——告诉我你的想法就好。
           </p>
         </div>
-        <button type="button" class="btn-primary h-9 !px-4 text-[13px]" :disabled="sending" @click="newSession">
+        <button type="button" class="btn-primary h-9 !px-4 text-[13px]" :disabled="sending || loadingHistory" @click="newSession">
           <Plus class="h-4 w-4" /> 开启新对话
         </button>
       </div>
@@ -291,6 +308,11 @@ watch(
         <div ref="listRef" class="flex-1 overflow-y-auto px-0.5 py-4 scrollbar-thin sm:px-1">
           <div v-if="loadingHistory" class="flex items-center justify-center gap-2 py-16 text-sub text-ink-faint">
             <Loader2 class="h-4 w-4 animate-spin" /> 正在翻找聊天记录…
+          </div>
+
+          <div v-else-if="historyError" role="alert" class="py-16 text-center text-sm text-ink-soft">
+            <p>暂时没能加载之前的对话，请稍后重试。</p>
+            <button class="btn-primary mt-4" type="button" @click="loadHistory">重新加载</button>
           </div>
 
           <!-- 欢迎页：大号衬线问候 + 2×2 示例卡 -->
@@ -350,13 +372,13 @@ watch(
 
               <!-- 助手回答：直铺在对话区，内部模块依次排列 -->
               <div v-else class="min-w-0 flex-1 space-y-3">
-                <p class="whitespace-pre-line text-[14px] leading-[1.8] text-ink">{{ msg.content }}</p>
+                <AssistantText :text="msg.content" class="block text-[14px] leading-[1.8] text-ink" />
 
                 <!-- 可点击的方向选项（2×2 卡片） -->
                 <div v-if="msg.metadata?.ask_user" class="rounded-2xl border border-brand-100 bg-brand-50/60 p-3.5">
                   <p class="flex items-start gap-1.5 text-sub font-medium text-brand-900">
                     <HelpCircle class="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-                    {{ msg.metadata.ask_user.question }}
+                    <AssistantText :text="msg.metadata.ask_user.question" />
                   </p>
                   <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <button
@@ -458,13 +480,13 @@ watch(
               aria-label="输入你想读的书或问题"
               class="max-h-32 min-h-[40px] flex-1 resize-none border-0 bg-transparent py-2 text-[14px] leading-relaxed text-ink outline-none placeholder:text-ink-ghost"
               placeholder="说说你想读什么，例如：想找两本反转震撼的推理小说…"
-              :disabled="sending"
+              :disabled="sending || !sessionId"
               @keydown="onEnter"
             />
             <button
               type="submit"
               class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white shadow-sm transition duration-150 ease-smooth hover:bg-brand-800 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="sending || !input.trim()"
+              :disabled="sending || !sessionId || !input.trim()"
               :aria-label="sending ? '思考中' : '发送'"
             >
               <Loader2 v-if="sending" class="h-4 w-4 animate-spin" />

@@ -16,6 +16,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import request_validation_exception_handler
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(REPO_ROOT / ".env")
@@ -32,7 +35,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     load_dotenv(REPO_ROOT / ".env")
-    db_path = db.get_db_path()
+    db_path = db.prepare_runtime_db()
     vectors_path = db.get_vectors_path()
     book_id_map_path = db.get_book_id_map_path()
 
@@ -55,9 +58,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="AI Agent 智能图书馆推荐平台 API",
-    version="2.0.0",
+    version="2.2.0",
     lifespan=lifespan,
 )
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # 口令和恢复码不能出现在校验错误的 input 或原始请求体中。
+    if request.url.path.startswith(("/api/auth/", "/api/users")):
+        return JSONResponse(status_code=422, content={"detail": "请检查用户名、密码长度和必填项"})
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.middleware("http")
+async def private_api(request: Request, call_next):
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    # 跨源表单不能构造该请求头。允许的前端来源由 CORS 白名单控制。
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("X-Shiye-Client") != "web":
+        return JSONResponse(status_code=403, content={"detail": "请求来源无效"})
+    if request.headers.get("sec-fetch-site") == "cross-site" and request.method != "OPTIONS":
+        return JSONResponse(status_code=403, content={"detail": "不接受跨站请求"})
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,
