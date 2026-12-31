@@ -48,6 +48,7 @@ export const store = reactive({
   loading: false,
   error: '',
   reader: null,
+  chat: null,
   currentUserId: null,
   shelfIds: [],
   shelfCount: 0,
@@ -111,6 +112,7 @@ async function useReader(user) {
 
 export function clearReader() {
   store.reader = null
+  store.chat = null
   store.currentUserId = null
   store.shelfIds = []
   store.shelfCount = 0
