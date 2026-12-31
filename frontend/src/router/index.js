@@ -32,6 +32,12 @@ const routes = [
     meta: { title: 'AI 导读' },
   },
   {
+    path: '/algorithm',
+    name: 'algorithm',
+    component: () => import('@/views/AlgorithmView.vue'),
+    meta: { title: '推荐是怎样产生的', immersive: true },
+  },
+  {
     // 答辩演示专用：PySpark / ALS 数据与算法视图，不在普通读者主导航中
     path: '/analytics',
     name: 'analytics',

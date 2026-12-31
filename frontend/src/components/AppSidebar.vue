@@ -14,6 +14,7 @@ import {
   X,
   Loader2,
   Database,
+  Orbit,
   Sun,
   Moon,
   Volume2,
@@ -37,7 +38,10 @@ const navItems = [
 ]
 
 // 低干扰的答辩演示入口：不混入普通读者导航，单独分组放在侧栏底部
-const demoItems = [{ to: '/analytics', label: '数据与算法', icon: Database }]
+const demoItems = [
+  { to: '/algorithm', label: '推荐原理', icon: Orbit },
+  { to: '/analytics', label: '数据与算法', icon: Database },
+]
 
 const me = computed(() => currentUser())
 const personaLine = computed(() => cleanPersona(me.value?.persona) || '爱读书的读者')

@@ -20,7 +20,8 @@ function retry() {
 </script>
 
 <template>
-  <div class="flex min-h-screen flex-col lg:flex-row">
+  <RouterView v-if="$route.meta.immersive" />
+  <div v-else class="flex min-h-screen flex-col lg:flex-row">
     <a class="skip-link" href="#main-content">跳到主要内容</a>
 
     <AppSidebar />
